@@ -1,0 +1,15 @@
+node_modules/
+build/
+dist/
+coverage/
+.aistudio/
+.vite/
+.playwright-cli/
+server.js
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example

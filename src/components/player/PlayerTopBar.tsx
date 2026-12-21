@@ -1,0 +1,165 @@
+import {Home, Languages, Maximize2, Minimize2, Volume2, VolumeX, X} from 'lucide-react';
+import {useI18n} from '../../i18n/I18nContext';
+import {CustomGameLanguage, GameResolutionSpec} from '../../types/project';
+
+export type PlayerScreen =
+  | 'engine-intro'
+  | 'dev-intro'
+  | 'menu'
+  | 'settings'
+  | 'credits'
+  | 'playing'
+  | 'ended';
+
+interface PlayerTopBarProps {
+  gameTitle: string;
+  screen: PlayerScreen;
+  settingsButtonLabel: string;
+  creditsTitleLabel: string;
+  sceneIndex: number;
+  totalScenes: number;
+  resSpec: GameResolutionSpec;
+  allGameLanguages: CustomGameLanguage[];
+  activePlayerLang: string;
+  onSelectLanguage: (code: string) => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
+  isMuted: boolean;
+  onToggleMute: () => void;
+  onReturnToMenu: () => void;
+  onClose: () => void;
+}
+
+export function PlayerTopBar({
+  gameTitle,
+  screen,
+  settingsButtonLabel,
+  creditsTitleLabel,
+  sceneIndex,
+  totalScenes,
+  resSpec,
+  allGameLanguages,
+  activePlayerLang,
+  onSelectLanguage,
+  isFullscreen,
+  onToggleFullscreen,
+  isMuted,
+  onToggleMute,
+  onReturnToMenu,
+  onClose,
+}: PlayerTopBarProps) {
+  const {t} = useI18n();
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] px-4 py-2.5 sm:px-6">
+      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        <span className="truncate font-display text-sm font-semibold text-[var(--ui-text)]">
+          {gameTitle || t('appName')}
+        </span>
+        <span aria-hidden="true" className="text-[var(--ui-text-subtle)]">
+          ·
+        </span>
+        <span className="text-xs text-[var(--ui-text-muted)] tabular-nums whitespace-nowrap">
+          {screen === 'engine-intro'
+            ? t('player.openingLabel')
+            : screen === 'dev-intro'
+              ? t('player.devIntroLabel')
+              : screen === 'menu'
+                ? t('player.menuLabel')
+                : screen === 'settings'
+                  ? settingsButtonLabel || t('player.settingsTitle')
+                  : screen === 'credits'
+                    ? creditsTitleLabel || t('player.creditsTitleFallback')
+                    : screen === 'ended'
+                      ? t('player.endLabel')
+                      : t('player.sceneLabel', {current: sceneIndex + 1, total: totalScenes})}
+        </span>
+        <span className="font-studio-mono hidden rounded border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-1.5 py-0.5 text-[11px] text-[var(--ui-accent-fg)] tabular-nums sm:inline-block">
+          {resSpec.width}×{resSpec.height} ({resSpec.aspectRatioLabel})
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {allGameLanguages.length > 1 && (
+          <div className="hidden items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2 py-1 md:flex">
+            <Languages className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
+            <select
+              aria-label={t('player.languageLabel')}
+              value={activePlayerLang}
+              onChange={(e) => onSelectLanguage(e.target.value)}
+              className="bg-transparent text-xs font-medium text-[var(--ui-text)] focus:outline-none"
+            >
+              {allGameLanguages.map((lang) => (
+                <option
+                  key={lang.code}
+                  value={lang.code}
+                  className="bg-[var(--ui-surface)] text-[var(--ui-text)]"
+                >
+                  {lang.name} ({lang.code.toUpperCase()})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={onToggleFullscreen}
+          aria-label={isFullscreen ? t('resolution.exitFullscreen') : t('resolution.fullscreen')}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-accent-border)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+        >
+          {isFullscreen ? (
+            <>
+              <Minimize2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
+              <span>{t('resolution.exitFullscreen')}</span>
+            </>
+          ) : (
+            <>
+              <Maximize2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
+              <span>{t('resolution.fullscreen')}</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleMute}
+          aria-label={isMuted ? t('player.unmute') : t('player.mute')}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+        >
+          {isMuted ? (
+            <>
+              <VolumeX className="h-3.5 w-3.5 text-[var(--ui-text-muted)]" />
+              <span className="hidden sm:inline">{t('player.unmute')}</span>
+            </>
+          ) : (
+            <>
+              <Volume2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
+              <span className="hidden sm:inline">{t('player.mute')}</span>
+            </>
+          )}
+        </button>
+
+        {screen !== 'menu' && screen !== 'engine-intro' && screen !== 'dev-intro' && (
+          <button
+            type="button"
+            onClick={onReturnToMenu}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+          >
+            <Home className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t('player.backToMenu')}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-semibold text-[var(--ui-text)] transition-colors hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+        >
+          <X className="h-3.5 w-3.5" />
+          <span>{t('player.close')}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
