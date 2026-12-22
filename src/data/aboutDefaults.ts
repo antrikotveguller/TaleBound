@@ -371,8 +371,8 @@ export function createDefaultAboutProfile(lang: UiLanguageCode = 'tr'): AboutCon
       id: 'link_email',
       platform: 'email',
       title: copy.emailTitle,
-      handle: 'SelamBenArif@gmail.com',
-      url: 'mailto:SelamBenArif@gmail.com',
+      handle: 'antrikotveguller@gmail.com',
+      url: 'mailto:antrikotveguller@gmail.com',
     },
   ];
 

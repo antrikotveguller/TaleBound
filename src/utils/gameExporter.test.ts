@@ -376,7 +376,9 @@ describe('gameExporter buildStandaloneGameHtml & fonts', () => {
     expect(sanitizeExternalUrl('https://github.com/antrikotveguller')).toBe(
       'https://github.com/antrikotveguller',
     );
-    expect(sanitizeExternalUrl('SelamBenArif@gmail.com')).toBe('mailto:SelamBenArif@gmail.com');
+    expect(sanitizeExternalUrl('antrikotveguller@gmail.com')).toBe(
+      'mailto:antrikotveguller@gmail.com',
+    );
   });
 
   it('validates multi-MB base64 data URLs cleanly and rejects trailing invalid chars', () => {
