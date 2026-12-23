@@ -2,7 +2,9 @@
  * Export runtime section 3: stage screen renderer (intro, dev-intro, menu,
  * settings, credits, scene, ended) and keyboard/document interaction handlers.
  */
-export const RUNTIME_RENDERER_JS = `      function render() {
+export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
+
+      function render() {
         if (state.rafId) {
           cancelAnimationFrame(state.rafId);
           state.rafId = 0;
@@ -10,6 +12,14 @@ export const RUNTIME_RENDERER_JS = `      function render() {
         if (state.twTimerId) {
           clearTimeout(state.twTimerId);
           state.twTimerId = 0;
+        }
+        if (state.autoTimerId) {
+          clearTimeout(state.autoTimerId);
+          state.autoTimerId = 0;
+        }
+        if (state.skipTimerId) {
+          clearTimeout(state.skipTimerId);
+          state.skipTimerId = 0;
         }
         if (state.introFadeTimerId) {
           clearTimeout(state.introFadeTimerId);
@@ -20,6 +30,7 @@ export const RUNTIME_RENDERER_JS = `      function render() {
           state.introDoneTimerId = 0;
         }
         currentAdvanceHandler = null;
+        currentChoicePickerHandler = null;
         if (typeof syncDocumentDirection === 'function') {
           syncDocumentDirection(state.activeLang);
         }
@@ -173,9 +184,160 @@ export const RUNTIME_RENDERER_JS = `      function render() {
           stage.appendChild(scrim);
           stage.appendChild(createHud(false));
 
+          var hasSaves = tbHasAnySaves();
+          var menuLogoEntry = mainMenu.logoAssetId && tbHasOwn(assets, mainMenu.logoAssetId) ? assets[mainMenu.logoAssetId] : null;
+          var safeMenuLogoUrl = menuLogoEntry ? tbSanitizeMediaUrl(menuLogoEntry.url, 'image') : '';
+
+          function tbTriggerMenuAction(action) {
+            unlockTwAudio();
+            if (action === 'play' || action === 'new-game') {
+              tbStartNewGame();
+            } else if (action === 'continue') {
+              if (tbHasAnySaves()) tbContinueGame();
+            } else if (action === 'load') {
+              state.importError = '';
+              state.pendingOverwriteSlot = null;
+              state.activeModal = 'load';
+              render();
+            } else if (action === 'gallery') {
+              state.activeModal = 'gallery';
+              render();
+            } else if (action === 'settings') {
+              state.screen = 'settings';
+              render();
+            } else if (action === 'about') {
+              state.screen = 'credits';
+              render();
+            } else if (action === 'quit') {
+              tbShowToast(mainMenu.exitButtonText || L.exitBtn || 'Exit');
+            }
+          }
+
+          function tbResolveMenuElementLabel(el) {
+            if (el.label && String(el.label).trim()) return String(el.label).trim();
+            if (el.kind === 'title') return (resolvedMenu.gameTitle || '').trim();
+            if (el.kind === 'subtitle') return (resolvedMenu.gameSubtitle || '').trim();
+            if (el.kind === 'play') return (resolvedMenu.startButtonText || '').trim() || L.defaultStartBtn;
+            if (el.kind === 'continue') return (mainMenu.continueButtonText || '').trim() || L.continueBtn || 'Continue';
+            if (el.kind === 'new-game') return (mainMenu.newGameButtonText || '').trim() || L.newGameBtn || 'New Game';
+            if (el.kind === 'load') return (mainMenu.loadButtonText || '').trim() || L.loadBtn;
+            if (el.kind === 'gallery') return (mainMenu.galleryButtonText || '').trim() || L.galleryBtn || 'Gallery';
+            if (el.kind === 'settings') return (resolvedMenu.settingsButtonText || '').trim() || L.defaultSettingsBtn;
+            if (el.kind === 'about') return (resolvedMenu.creditsButtonText || '').trim() || L.defaultCreditsBtn;
+            if (el.kind === 'quit') return (mainMenu.exitButtonText || '').trim() || L.exitBtn || 'Exit';
+            return el.label || '';
+          }
+
+          if (DATA.menuLayout && DATA.menuLayout.enabled && Array.isArray(DATA.menuLayout.elements)) {
+            var customStage = document.createElement('div');
+            customStage.className = 'tb-custom-menu-stage';
+            customStage.setAttribute('data-custom-menu-stage', '1');
+
+            for (var elIdx = 0; elIdx < DATA.menuLayout.elements.length; elIdx++) {
+              (function (el) {
+                if (!el || !el.visible) return;
+                var box = tbComputeMenuElementCss(el, res.width, res.height);
+                var lblText = tbResolveMenuElementLabel(el);
+
+                if (el.kind === 'logo') {
+                  if (!safeMenuLogoUrl) return;
+                  var logoBox = document.createElement('div');
+                  logoBox.className = 'tb-custom-menu-item';
+                  logoBox.setAttribute('data-menu-item-id', el.id);
+                  logoBox.style.left = box.left;
+                  logoBox.style.top = box.top;
+                  logoBox.style.width = box.width;
+                  logoBox.style.height = box.height;
+                  logoBox.style.zIndex = box.zIndex;
+                  var lImg = document.createElement('img');
+                  lImg.className = 'tb-menu-logo-img';
+                  lImg.src = safeMenuLogoUrl;
+                  lImg.alt = resolvedMenu.gameTitle || '';
+                  lImg.style.width = '100%';
+                  lImg.style.height = '100%';
+                  logoBox.appendChild(lImg);
+                  customStage.appendChild(logoBox);
+                  return;
+                }
+
+                if (el.kind === 'title') {
+                  if (!lblText) return;
+                  var tEl = document.createElement('h1');
+                  tEl.className = 'tb-custom-menu-item menu-title';
+                  tEl.setAttribute('data-menu-item-id', el.id);
+                  tEl.style.left = box.left;
+                  tEl.style.top = box.top;
+                  tEl.style.width = box.width;
+                  tEl.style.height = box.height;
+                  tEl.style.zIndex = box.zIndex;
+                  tEl.style.maxWidth = 'none';
+                  tEl.style.color = theme.textColor || '#f1f5f9';
+                  tEl.style.fontSize = metrics.menuTitlePx + 'px';
+                  tEl.textContent = lblText;
+                  customStage.appendChild(tEl);
+                  return;
+                }
+
+                if (el.kind === 'subtitle') {
+                  if (!lblText) return;
+                  var sEl = document.createElement('p');
+                  sEl.className = 'tb-custom-menu-item menu-subtitle';
+                  sEl.setAttribute('data-menu-item-id', el.id);
+                  sEl.style.margin = '0';
+                  sEl.style.left = box.left;
+                  sEl.style.top = box.top;
+                  sEl.style.width = box.width;
+                  sEl.style.height = box.height;
+                  sEl.style.zIndex = box.zIndex;
+                  sEl.style.maxWidth = 'none';
+                  sEl.style.color = theme.textColor || '#f1f5f9';
+                  sEl.style.fontSize = metrics.menuSubtitlePx + 'px';
+                  sEl.textContent = lblText;
+                  customStage.appendChild(sEl);
+                  return;
+                }
+
+                var action = el.kind === 'custom' ? (el.action || 'none') : el.kind;
+                var cMenuBtn = document.createElement('button');
+                cMenuBtn.type = 'button';
+                cMenuBtn.className = 'tb-custom-menu-item tb-menu-btn' + (el.kind === 'play' ? ' start-btn' : ' menu-secondary-btn');
+                cMenuBtn.setAttribute('data-menu-item-id', el.id);
+                cMenuBtn.textContent = lblText;
+                tbApplyMenuButtonStyle(cMenuBtn, mainMenu, theme, el.kind === 'play');
+                cMenuBtn.style.left = box.left;
+                cMenuBtn.style.top = box.top;
+                cMenuBtn.style.width = box.width;
+                cMenuBtn.style.height = box.height;
+                cMenuBtn.style.zIndex = box.zIndex;
+                cMenuBtn.style.fontSize = (el.kind === 'play' ? metrics.menuBtnFontPx : Math.round(17 * unit)) + 'px';
+                if (action === 'continue' && !hasSaves) {
+                  cMenuBtn.disabled = true;
+                }
+                cMenuBtn.onclick = function () {
+                  tbTriggerMenuAction(action);
+                };
+                customStage.appendChild(cMenuBtn);
+              })(DATA.menuLayout.elements[elIdx]);
+            }
+
+            stage.appendChild(customStage);
+            renderActiveOverlay(L, dlgBg, resolvedMenu);
+            return;
+          }
+
           var wrap = document.createElement('div');
           wrap.className = 'menu-overlay';
           wrap.style.padding = '0 ' + Math.round(res.width * 0.07) + 'px';
+
+          if (safeMenuLogoUrl) {
+            var classicLogo = document.createElement('img');
+            classicLogo.className = 'tb-menu-logo-img';
+            classicLogo.src = safeMenuLogoUrl;
+            classicLogo.alt = resolvedMenu.gameTitle || '';
+            classicLogo.style.maxHeight = Math.round(110 * unit) + 'px';
+            classicLogo.style.marginBottom = Math.round(14 * unit) + 'px';
+            wrap.appendChild(classicLogo);
+          }
 
           if (resolvedMenu.gameTitle && resolvedMenu.gameTitle.trim()) {
             var h1 = document.createElement('h1');
@@ -197,72 +359,78 @@ export const RUNTIME_RENDERER_JS = `      function render() {
 
           var actions = document.createElement('div');
           actions.className = 'menu-actions';
-          actions.style.marginTop = Math.round(34 * unit) + 'px';
+          actions.style.marginTop = Math.round(32 * unit) + 'px';
           actions.style.alignItems = tbMenuAlignItems(mainMenu.buttonAlign);
 
           var actionsCol = document.createElement('div');
           actionsCol.className = 'menu-actions-col';
-          actionsCol.style.gap = Math.round(14 * unit) + 'px';
+          actionsCol.style.gap = Math.round(12 * unit) + 'px';
           actionsCol.style.minWidth = Math.round(240 * unit) + 'px';
           actionsCol.style.maxWidth = Math.round(400 * unit) + 'px';
 
-          var startBtn = document.createElement('button');
-          startBtn.type = 'button';
-          startBtn.className = 'tb-menu-btn start-btn';
-          startBtn.textContent = resolvedMenu.startButtonText || L.defaultStartBtn;
-          tbApplyMenuButtonStyle(startBtn, mainMenu, theme, true);
-          startBtn.style.padding = metrics.menuBtnPadY + 'px ' + metrics.menuBtnPadX + 'px';
-          startBtn.style.fontSize = metrics.menuBtnFontPx + 'px';
-          startBtn.onclick = function () {
-            unlockTwAudio();
-            state.audioUnlocked = true;
-            state.history = [];
-            if (scenes.length === 0) {
-              state.screen = 'ended';
-            } else {
-              state.sceneIndex = 0;
-              state.activeAudioId = resolveNextSceneAudio(mainMenu.musicAssetId || null, scenes[0]);
-              state.screen = 'playing';
-            }
-            render();
-          };
-          actionsCol.appendChild(startBtn);
+          function appendMenuBtn(labelTxt, isPrimary, disabledFlag, clsName, onClickFn) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tb-menu-btn ' + clsName;
+            btn.textContent = labelTxt;
+            tbApplyMenuButtonStyle(btn, mainMenu, theme, isPrimary);
+            btn.style.padding = metrics.menuBtnPadY + 'px ' + (isPrimary ? metrics.menuBtnPadX : Math.round(22 * unit)) + 'px';
+            btn.style.fontSize = (isPrimary ? metrics.menuBtnFontPx : Math.round(17 * unit)) + 'px';
+            if (disabledFlag) btn.disabled = true;
+            btn.onclick = onClickFn;
+            actionsCol.appendChild(btn);
+          }
+
+          appendMenuBtn(resolvedMenu.startButtonText || L.defaultStartBtn, true, false, 'start-btn', function () {
+            tbTriggerMenuAction('play');
+          });
+
+          if (mainMenu.showContinueButton !== false) {
+            appendMenuBtn((mainMenu.continueButtonText || '').trim() || L.continueBtn || 'Continue', false, !hasSaves, 'menu-continue-btn', function () {
+              tbTriggerMenuAction('continue');
+            });
+          }
+
+          if (mainMenu.showNewGameButton) {
+            appendMenuBtn((mainMenu.newGameButtonText || '').trim() || L.newGameBtn || 'New Game', false, false, 'menu-newgame-btn', function () {
+              tbTriggerMenuAction('new-game');
+            });
+          }
+
+          if (mainMenu.showLoadButton !== false) {
+            appendMenuBtn((mainMenu.loadButtonText || '').trim() || L.loadBtn, false, false, 'menu-load-btn', function () {
+              tbTriggerMenuAction('load');
+            });
+          }
+
+          if (mainMenu.showGalleryButton) {
+            appendMenuBtn((mainMenu.galleryButtonText || '').trim() || L.galleryBtn || 'Gallery', false, false, 'menu-gallery-btn', function () {
+              tbTriggerMenuAction('gallery');
+            });
+          }
 
           if (mainMenu.showSettingsButton !== false) {
-            var settingsBtn = document.createElement('button');
-            settingsBtn.type = 'button';
-            settingsBtn.className = 'tb-menu-btn menu-secondary-btn';
-            settingsBtn.textContent = (resolvedMenu.settingsButtonText && resolvedMenu.settingsButtonText.trim()) || L.defaultSettingsBtn;
-            tbApplyMenuButtonStyle(settingsBtn, mainMenu, theme, false);
-            settingsBtn.style.padding = metrics.menuBtnPadY + 'px ' + Math.round(22 * unit) + 'px';
-            settingsBtn.style.fontSize = Math.round(17 * unit) + 'px';
-            settingsBtn.onclick = function () {
-              unlockTwAudio();
-              state.screen = 'settings';
-              render();
-            };
-            actionsCol.appendChild(settingsBtn);
+            appendMenuBtn((resolvedMenu.settingsButtonText && resolvedMenu.settingsButtonText.trim()) || L.defaultSettingsBtn, false, false, 'menu-secondary-btn', function () {
+              tbTriggerMenuAction('settings');
+            });
           }
 
           if (mainMenu.showCreditsButton !== false) {
-            var creditsBtn = document.createElement('button');
-            creditsBtn.type = 'button';
-            creditsBtn.className = 'tb-menu-btn menu-secondary-btn';
-            creditsBtn.textContent = (resolvedMenu.creditsButtonText && resolvedMenu.creditsButtonText.trim()) || L.defaultCreditsBtn;
-            tbApplyMenuButtonStyle(creditsBtn, mainMenu, theme, false);
-            creditsBtn.style.padding = metrics.menuBtnPadY + 'px ' + Math.round(22 * unit) + 'px';
-            creditsBtn.style.fontSize = Math.round(17 * unit) + 'px';
-            creditsBtn.onclick = function () {
-              unlockTwAudio();
-              state.screen = 'credits';
-              render();
-            };
-            actionsCol.appendChild(creditsBtn);
+            appendMenuBtn((resolvedMenu.creditsButtonText && resolvedMenu.creditsButtonText.trim()) || L.defaultCreditsBtn, false, false, 'menu-secondary-btn', function () {
+              tbTriggerMenuAction('about');
+            });
+          }
+
+          if (mainMenu.showExitButton) {
+            appendMenuBtn((mainMenu.exitButtonText || '').trim() || L.exitBtn || 'Exit', false, false, 'menu-exit-btn', function () {
+              tbTriggerMenuAction('quit');
+            });
           }
 
           actions.appendChild(actionsCol);
           wrap.appendChild(actions);
           stage.appendChild(wrap);
+          renderActiveOverlay(L, dlgBg, resolvedMenu);
           return;
         }
 
@@ -587,15 +755,7 @@ export const RUNTIME_RENDERER_JS = `      function render() {
           replayBtn.style.padding = metrics.menuBtnPadY + 'px ' + metrics.menuBtnPadX + 'px';
           replayBtn.style.fontSize = metrics.menuBtnFontPx + 'px';
           replayBtn.onclick = function () {
-            unlockTwAudio();
-            state.audioUnlocked = true;
-            state.history = [];
-            state.sceneIndex = 0;
-            state.activeAudioId = scenes.length > 0
-              ? resolveNextSceneAudio(mainMenu.musicAssetId || null, scenes[0])
-              : (mainMenu.musicAssetId || null);
-            state.screen = scenes.length > 0 ? 'playing' : 'menu';
-            render();
+            tbStartNewGame();
           };
           endBtns.appendChild(replayBtn);
 
@@ -609,6 +769,8 @@ export const RUNTIME_RENDERER_JS = `      function render() {
           backMenuBtn.style.fontSize = metrics.menuBtnFontPx + 'px';
           backMenuBtn.onclick = function () {
             state.history = [];
+            state.dialogueLog = [];
+            state.variables = {};
             state.sceneIndex = 0;
             state.activeAudioId = mainMenu.musicAssetId || null;
             state.screen = 'menu';
@@ -731,44 +893,24 @@ export const RUNTIME_RENDERER_JS = `      function render() {
         dlgBox.style.color = theme.textColor || '#f1f5f9';
         dlgBox.style.padding = metrics.dialoguePadY + 'px ' + metrics.dialoguePadX + 'px';
 
-        var dlgHead = document.createElement('div');
-        dlgHead.className = 'dialogue-head';
-
         var resolvedScene = resolveSceneText(scene);
+        var cleanSpeaker = (resolvedScene.speakerName && resolvedScene.speakerName.trim()) ? resolvedScene.speakerName.trim() : '';
 
-        var speakerEl = document.createElement('span');
-        speakerEl.className = 'speaker';
-        speakerEl.style.fontSize = metrics.speakerFontPx + 'px';
-        if (resolvedScene.speakerName && resolvedScene.speakerName.trim()) {
+        if (cleanSpeaker) {
+          var dlgHead = document.createElement('div');
+          dlgHead.className = 'dialogue-head';
+          var speakerEl = document.createElement('span');
+          speakerEl.className = 'speaker';
+          speakerEl.style.fontSize = metrics.speakerFontPx + 'px';
           speakerEl.style.color = theme.accentColor || '#f5b041';
-          speakerEl.textContent = resolvedScene.speakerName;
-        } else {
-          speakerEl.style.opacity = '0.7';
-          speakerEl.textContent = scene.title || '';
+          speakerEl.textContent = cleanSpeaker;
+          dlgHead.appendChild(speakerEl);
+          dlgBox.appendChild(dlgHead);
         }
-        dlgHead.appendChild(speakerEl);
-
-        var headRightEl = document.createElement('div');
-        headRightEl.style.display = 'flex';
-        headRightEl.style.alignItems = 'center';
-        headRightEl.style.gap = Math.round(12 * unit) + 'px';
-
-        var hintEl = document.createElement('span');
-        hintEl.style.fontSize = Math.round(14 * unit) + 'px';
-        hintEl.style.opacity = '0.65';
-        headRightEl.appendChild(hintEl);
-
-        var counterEl = document.createElement('span');
-        counterEl.className = 'counter';
-        counterEl.style.fontSize = Math.round(15 * unit) + 'px';
-        counterEl.textContent = (state.sceneIndex + 1) + ' / ' + scenes.length;
-        headRightEl.appendChild(counterEl);
-
-        dlgHead.appendChild(headRightEl);
-        dlgBox.appendChild(dlgHead);
 
         var fullText = (resolvedScene.dialogueText && resolvedScene.dialogueText.trim()) || '...';
         var twCfg = resolveSceneTw(scene);
+        var effectiveSpeedMs = tbResolveTextSpeedMs(twCfg.speedMs);
         var twState = {
           active: maxBeforeDlg === 0,
           revealed: 0,
@@ -783,18 +925,18 @@ export const RUNTIME_RENDERER_JS = `      function render() {
         cursorSpan.className = 'tw-cursor';
         cursorSpan.style.color = theme.accentColor || '#f5b041';
         cursorSpan.textContent = '▍';
+        var continueGlyph = document.createElement('span');
+        continueGlyph.className = 'tw-continue-glyph';
+        continueGlyph.setAttribute('aria-hidden', 'true');
+        continueGlyph.style.color = theme.accentColor || '#f5b041';
+        continueGlyph.textContent = '▾';
+        continueGlyph.style.display = 'none';
         bodyP.appendChild(textSpan);
         bodyP.appendChild(cursorSpan);
+        bodyP.appendChild(continueGlyph);
         dlgBox.appendChild(bodyP);
 
-        var rawChoices = Array.isArray(scene.choices) ? scene.choices : [];
-        var sceneChoices = [];
-        for (var ci = 0; ci < rawChoices.length; ci++) {
-          var chObj = rawChoices[ci];
-          if (chObj && ((chObj.label && chObj.label.trim().length > 0) || chObj.targetSceneId)) {
-            sceneChoices.push(chObj);
-          }
-        }
+        var sceneChoices = tbFilterPlayableChoices(scene);
         var hasChoices = sceneChoices.length > 0;
 
         var choiceListEl = document.createElement('div');
@@ -804,7 +946,9 @@ export const RUNTIME_RENDERER_JS = `      function render() {
         choiceListEl.style.display = 'none';
 
         for (var cj = 0; cj < sceneChoices.length; cj++) {
-          (function (choiceItem, cIdx) {
+          (function (choiceItem) {
+            var resolvedLbl = resolveChoiceLabel(choiceItem).trim();
+            if (!resolvedLbl) return;
             var cBtn = document.createElement('button');
             cBtn.type = 'button';
             cBtn.className = 'choice-btn';
@@ -814,8 +958,7 @@ export const RUNTIME_RENDERER_JS = `      function render() {
             cBtn.style.fontSize = Math.round(16 * unit) + 'px';
 
             var lblSpan = document.createElement('span');
-            var resolvedLbl = resolveChoiceLabel(choiceItem).trim();
-            lblSpan.textContent = resolvedLbl || String(cIdx + 1);
+            lblSpan.textContent = resolvedLbl;
             var arrowSpan = document.createElement('span');
             arrowSpan.style.color = theme.accentColor || '#f5b041';
             arrowSpan.textContent = (typeof tbGetLangDir === 'function' && tbGetLangDir(state.activeLang) === 'rtl') ? '←' : '→';
@@ -825,25 +968,42 @@ export const RUNTIME_RENDERER_JS = `      function render() {
             cBtn.onclick = function (e) {
               if (e && e.stopPropagation) e.stopPropagation();
               unlockTwAudio();
-              goToNextScene(choiceItem.targetSceneId || null, true);
+              goToNextScene(choiceItem.targetSceneId || null, true, choiceItem, resolvedLbl);
             };
             choiceListEl.appendChild(cBtn);
-          })(sceneChoices[cj], cj);
+          })(sceneChoices[cj]);
         }
         dlgBox.appendChild(choiceListEl);
 
+        currentChoicePickerHandler = function (idx) {
+          if (state.activeModal || !twState.active || twState.isTyping || !hasChoices) return;
+          if (idx < 0 || idx >= sceneChoices.length) return;
+          var chosen = sceneChoices[idx];
+          var lbl = resolveChoiceLabel(chosen).trim();
+          if (!lbl) return;
+          unlockTwAudio();
+          goToNextScene(chosen.targetSceneId || null, true, chosen, lbl);
+        };
+
         var nav = document.createElement('div');
         nav.className = 'dialogue-nav';
-        nav.style.marginTop = Math.round(16 * unit) + 'px';
-        nav.style.paddingTop = Math.round(12 * unit) + 'px';
+        nav.style.marginTop = Math.round(14 * unit) + 'px';
+        nav.style.paddingTop = Math.round(10 * unit) + 'px';
 
-        var navPad = Math.round(8 * unit) + 'px ' + Math.round(16 * unit) + 'px';
-        var navFontPx = Math.round(15 * unit) + 'px';
+        var navPad = Math.round(7 * unit) + 'px ' + Math.round(14 * unit) + 'px';
+        var navFontPx = Math.round(14 * unit) + 'px';
+        var quickFontPx = Math.max(11, Math.round(13 * unit)) + 'px';
+        var quickPad = Math.max(5, Math.round(6 * unit)) + 'px ' + Math.max(8, Math.round(11 * unit)) + 'px';
 
+        var leftControls = document.createElement('div');
+        leftControls.className = 'vn-quick-bar';
+
+        var canGoBack = state.history.length > 0 || state.sceneIndex > 0;
         var prevBtn = document.createElement('button');
         prevBtn.type = 'button';
         prevBtn.className = 'nav-btn';
-        prevBtn.textContent = (state.history.length === 0 && state.sceneIndex === 0) ? L.backToMenu : L.prevScene;
+        prevBtn.textContent = L.backBtn;
+        prevBtn.disabled = !canGoBack;
         prevBtn.style.backgroundColor = 'transparent';
         prevBtn.style.border = '1px solid ' + (theme.borderColor || '#64748b');
         prevBtn.style.color = theme.textColor || '#f1f5f9';
@@ -851,9 +1011,65 @@ export const RUNTIME_RENDERER_JS = `      function render() {
         prevBtn.style.fontSize = navFontPx;
         prevBtn.onclick = function (e) {
           if (e && e.stopPropagation) e.stopPropagation();
+          if (!canGoBack) return;
           goBackScene();
         };
-        nav.appendChild(prevBtn);
+        leftControls.appendChild(prevBtn);
+
+        function createQuickBtn(labelText, isActive, onClickFn) {
+          var qBtn = document.createElement('button');
+          qBtn.type = 'button';
+          qBtn.className = isActive ? 'vn-action-btn active' : 'vn-action-btn';
+          qBtn.textContent = labelText;
+          qBtn.style.padding = quickPad;
+          qBtn.style.fontSize = quickFontPx;
+          qBtn.onclick = function (e) {
+            if (e && e.stopPropagation) e.stopPropagation();
+            onClickFn();
+          };
+          return qBtn;
+        }
+
+        leftControls.appendChild(createQuickBtn(L.historyBtn, state.activeModal === 'history', function () {
+          state.autoPlay = false;
+          state.skipRead = false;
+          state.activeModal = 'history';
+          render();
+        }));
+
+        leftControls.appendChild(createQuickBtn(state.autoPlay ? L.autoPlayActive : L.autoPlay, state.autoPlay, function () {
+          state.autoPlay = !state.autoPlay;
+          if (state.autoPlay) state.skipRead = false;
+          if (!state.autoPlay) {
+            if (state.autoTimerId) { clearTimeout(state.autoTimerId); state.autoTimerId = 0; }
+            render();
+            return;
+          }
+          if (twState.isTyping) {
+            completeTypewriter();
+          } else {
+            render();
+          }
+        }));
+
+        leftControls.appendChild(createQuickBtn(state.skipRead ? L.skipReadActive : L.skipRead, state.skipRead, function () {
+          state.skipRead = !state.skipRead;
+          if (state.skipRead) state.autoPlay = false;
+          if (!state.skipRead && state.skipTimerId) {
+            clearTimeout(state.skipTimerId);
+            state.skipTimerId = 0;
+          }
+          render();
+        }));
+
+        leftControls.appendChild(createQuickBtn(L.menuBtn, state.activeModal === 'menu', function () {
+          state.autoPlay = false;
+          state.skipRead = false;
+          state.activeModal = 'menu';
+          render();
+        }));
+
+        nav.appendChild(leftControls);
 
         var nextBtn = document.createElement('button');
         nextBtn.type = 'button';
@@ -864,22 +1080,45 @@ export const RUNTIME_RENDERER_JS = `      function render() {
         nextBtn.style.padding = navPad;
         nextBtn.style.fontSize = navFontPx;
 
+        function scheduleAutoOrSkip() {
+          if (state.autoTimerId) {
+            clearTimeout(state.autoTimerId);
+            state.autoTimerId = 0;
+          }
+          if (state.skipTimerId) {
+            clearTimeout(state.skipTimerId);
+            state.skipTimerId = 0;
+          }
+          if (state.screen !== 'playing' || state.activeModal || !twState.active || twState.isTyping || hasChoices) {
+            return;
+          }
+          if (state.skipRead && state.readScenes[scene.id]) {
+            state.skipTimerId = window.setTimeout(function () {
+              if (state.screen === 'playing' && state.skipRead && !state.activeModal && !hasChoices) {
+                goToNextScene(null, false);
+              }
+            }, 110);
+          } else if (state.autoPlay) {
+            state.autoTimerId = window.setTimeout(function () {
+              if (state.screen === 'playing' && state.autoPlay && !state.activeModal && !hasChoices) {
+                goToNextScene(null, false);
+              }
+            }, 1650);
+          }
+        }
+
         function syncTwUi() {
           textSpan.textContent = fullText.slice(0, twState.revealed);
           cursorSpan.style.display = twState.isTyping ? 'inline-block' : 'none';
+          continueGlyph.style.display = (!twState.isTyping && !hasChoices && twState.active) ? 'inline-block' : 'none';
           if (twState.isTyping) {
-            hintEl.style.display = '';
-            hintEl.textContent = L.clickToComplete;
             choiceListEl.style.display = 'none';
             nextBtn.style.display = '';
             nextBtn.textContent = L.completeText;
           } else if (hasChoices) {
-            hintEl.style.display = 'none';
             choiceListEl.style.display = 'flex';
             nextBtn.style.display = 'none';
           } else {
-            hintEl.style.display = '';
-            hintEl.textContent = L.clickToContinue;
             choiceListEl.style.display = 'none';
             nextBtn.style.display = '';
             nextBtn.textContent = resolveNextIndex(null, false) === 'ended' ? L.finishStory : L.nextScene;
@@ -893,13 +1132,19 @@ export const RUNTIME_RENDERER_JS = `      function render() {
           }
           twState.revealed = fullText.length;
           twState.isTyping = false;
+          state.currentDialogueCompleted = true;
+          state.lastCompletedAt = Date.now();
           syncTwUi();
+          scheduleAutoOrSkip();
         }
 
         function stepTypewriter() {
           if (!twState.active || twState.revealed >= fullText.length) {
             twState.isTyping = false;
+            state.currentDialogueCompleted = true;
+            state.lastCompletedAt = Date.now();
             syncTwUi();
+            scheduleAutoOrSkip();
             return;
           }
           var idx = twState.revealed;
@@ -909,43 +1154,63 @@ export const RUNTIME_RENDERER_JS = `      function render() {
           }
           twState.revealed += 1;
           twState.isTyping = twState.revealed < fullText.length;
+          if (!twState.isTyping) {
+            state.currentDialogueCompleted = true;
+            state.lastCompletedAt = Date.now();
+          }
           syncTwUi();
           if (twState.isTyping) {
-            var delay = getTwDelay(fullText, idx, twCfg.speedMs);
+            var delay = getTwDelay(fullText, idx, effectiveSpeedMs);
             state.twTimerId = window.setTimeout(stepTypewriter, delay);
+          } else {
+            scheduleAutoOrSkip();
           }
         }
 
         function startTypewriter() {
           twState.active = true;
+          if (state.forceCompleteAfterLoad || effectiveSpeedMs <= 0) {
+            state.forceCompleteAfterLoad = false;
+            twState.revealed = fullText.length;
+            twState.isTyping = false;
+            state.currentDialogueCompleted = true;
+            syncTwUi();
+            scheduleAutoOrSkip();
+            return;
+          }
+          state.currentDialogueCompleted = false;
           twState.revealed = 0;
           twState.isTyping = fullText.length > 0;
           syncTwUi();
           if (twState.isTyping) {
-            state.twTimerId = window.setTimeout(stepTypewriter, Math.min(35, twCfg.speedMs));
+            state.twTimerId = window.setTimeout(stepTypewriter, Math.min(35, effectiveSpeedMs));
+          } else {
+            state.currentDialogueCompleted = true;
+            scheduleAutoOrSkip();
           }
         }
 
-        function advanceOrComplete() {
+        function advanceOrComplete(ev) {
+          if (state.activeModal) return;
           unlockTwAudio();
-          if (!twState.active) return;
-          if (twState.isTyping) {
+          var detail = ev && typeof ev.detail === 'number' ? ev.detail : 1;
+          var decision = tbAdvanceGuard(twState.active, twState.isTyping, hasChoices, detail);
+          if (decision === 'complete') {
             completeTypewriter();
-            return;
+          } else if (decision === 'advance') {
+            goToNextScene(null, false);
           }
-          if (hasChoices) return;
-          goToNextScene(null, false);
         }
 
         currentAdvanceHandler = advanceOrComplete;
 
-        dlgBox.onclick = function () {
-          advanceOrComplete();
+        dlgBox.onclick = function (e) {
+          advanceOrComplete(e);
         };
 
         nextBtn.onclick = function (e) {
           if (e && e.stopPropagation) e.stopPropagation();
-          advanceOrComplete();
+          advanceOrComplete(e);
         };
         nav.appendChild(nextBtn);
 
@@ -982,6 +1247,533 @@ export const RUNTIME_RENDERER_JS = `      function render() {
           }
           state.rafId = requestAnimationFrame(tick);
         }
+
+        renderActiveOverlay(L, dlgBg, resolvedMenu);
+      }
+
+      function renderActiveOverlay(L, dlgBg, resolvedMenu) {
+        if (state.toastMessage) {
+          var toast = document.createElement('div');
+          toast.className = 'vn-toast';
+          toast.style.padding = Math.round(8 * unit) + 'px ' + Math.round(16 * unit) + 'px';
+          toast.style.fontSize = Math.round(14 * unit) + 'px';
+          toast.textContent = state.toastMessage;
+          stage.appendChild(toast);
+        }
+        if (!state.activeModal) return;
+
+        var backdrop = document.createElement('div');
+        backdrop.className = 'vn-modal-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.onclick = function (ev) {
+          if (ev && ev.target === backdrop) {
+            state.pendingOverwriteSlot = null;
+            state.pendingImportData = null;
+            state.activeModal = null;
+            render();
+          }
+        };
+
+        var card = document.createElement('div');
+        card.className = 'vn-modal-card';
+        tbApplyBoxStyle(card, theme.dialogueBorderStyle, theme.borderColor || '#64748b', dlgBg, 'card', false);
+        card.style.color = theme.textColor || '#f1f5f9';
+        card.style.padding = Math.round(22 * unit) + 'px ' + Math.round(26 * unit) + 'px';
+        card.onclick = function (ev) {
+          if (ev && ev.stopPropagation) ev.stopPropagation();
+        };
+
+        var head = document.createElement('div');
+        head.className = 'panel-head';
+        head.style.paddingBottom = Math.round(12 * unit) + 'px';
+        head.style.marginBottom = Math.round(14 * unit) + 'px';
+
+        var titleEl = document.createElement('h2');
+        titleEl.style.margin = '0';
+        titleEl.style.color = theme.accentColor || '#f5b041';
+        titleEl.style.fontSize = Math.round(24 * unit) + 'px';
+
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'nav-btn';
+        closeBtn.style.backgroundColor = 'transparent';
+        closeBtn.style.border = '1px solid ' + (theme.borderColor || '#64748b');
+        closeBtn.style.color = theme.textColor || '#f1f5f9';
+        closeBtn.style.padding = Math.round(6 * unit) + 'px ' + Math.round(12 * unit) + 'px';
+        closeBtn.style.fontSize = Math.round(14 * unit) + 'px';
+        closeBtn.textContent = L.closeBtn || L.resumeBtn;
+        closeBtn.onclick = function () {
+          state.pendingOverwriteSlot = null;
+          state.pendingImportData = null;
+          state.activeModal = null;
+          render();
+        };
+
+        head.appendChild(titleEl);
+        head.appendChild(closeBtn);
+        card.appendChild(head);
+
+        var body = document.createElement('div');
+        body.className = 'vn-modal-body';
+
+        if (state.activeModal === 'menu') {
+          titleEl.textContent = L.systemMenuTitle;
+          var menuItems = [
+            { label: L.resumeBtn, accent: true, fn: function () { state.activeModal = null; render(); } },
+            { label: L.saveBtn, accent: false, fn: function () { state.activeModal = 'save'; render(); } },
+            { label: L.loadBtn, accent: false, fn: function () { state.activeModal = 'load'; render(); } },
+            { label: L.historyBtn, accent: false, fn: function () { state.activeModal = 'history'; render(); } },
+            { label: (resolvedMenu.settingsButtonText && resolvedMenu.settingsButtonText.trim()) || L.settingsTitle, accent: false, fn: function () { state.activeModal = 'settings'; render(); } },
+            { label: L.restartBtn, accent: false, fn: function () { tbStartNewGame(); } },
+            { label: L.backToMenu, accent: false, fn: function () {
+              state.history = [];
+              state.dialogueLog = [];
+              state.variables = {};
+              state.sceneIndex = 0;
+              state.activeModal = null;
+              state.autoPlay = false;
+              state.skipRead = false;
+              state.activeAudioId = mainMenu.musicAssetId || null;
+              state.screen = 'menu';
+              render();
+            } }
+          ];
+          for (var mi = 0; mi < menuItems.length; mi++) {
+            (function (item) {
+              var mBtn = document.createElement('button');
+              mBtn.type = 'button';
+              mBtn.className = 'nav-btn';
+              mBtn.textContent = item.label;
+              mBtn.style.padding = Math.round(10 * unit) + 'px ' + Math.round(16 * unit) + 'px';
+              mBtn.style.fontSize = Math.round(16 * unit) + 'px';
+              if (item.accent) {
+                mBtn.style.backgroundColor = theme.accentColor || '#f5b041';
+                mBtn.style.border = 'none';
+                mBtn.style.color = '#070a14';
+              } else {
+                mBtn.style.backgroundColor = 'rgba(0,0,0,0.28)';
+                mBtn.style.border = '1px solid ' + (theme.borderColor || '#64748b');
+                mBtn.style.color = theme.textColor || '#f1f5f9';
+              }
+              mBtn.onclick = item.fn;
+              body.appendChild(mBtn);
+            })(menuItems[mi]);
+          }
+        } else if (state.activeModal === 'history') {
+          titleEl.textContent = L.historyTitle;
+          var curSc = scenes[state.sceneIndex];
+          var entries = state.dialogueLog.slice();
+          if (curSc) {
+            var curRes = resolveSceneText(curSc);
+            var curTxt = (curRes.dialogueText && curRes.dialogueText.trim()) || '';
+            if (curTxt) {
+              var lastEntry = entries[entries.length - 1];
+              if (!lastEntry || lastEntry.sceneId !== curSc.id || lastEntry.text !== curTxt) {
+                entries.push({
+                  id: 'current_' + curSc.id,
+                  sceneId: curSc.id,
+                  speaker: (curRes.speakerName && curRes.speakerName.trim()) || '',
+                  text: curTxt
+                });
+              }
+            }
+          }
+          if (entries.length === 0) {
+            var emptyH = document.createElement('p');
+            emptyH.style.opacity = '0.75';
+            emptyH.style.fontSize = Math.round(15 * unit) + 'px';
+            emptyH.textContent = L.historyEmpty;
+            body.appendChild(emptyH);
+          } else {
+            for (var hi = entries.length - 1; hi >= 0; hi--) {
+              var he = entries[hi];
+              var row = document.createElement('div');
+              row.className = 'vn-history-entry';
+              var spLbl = document.createElement('div');
+              spLbl.style.fontWeight = '700';
+              spLbl.style.fontSize = Math.round(13 * unit) + 'px';
+              spLbl.style.color = theme.accentColor || '#f5b041';
+              spLbl.textContent = he.speaker || L.narratorLabel;
+              row.appendChild(spLbl);
+
+              var txtDiv = document.createElement('div');
+              txtDiv.style.fontSize = Math.round(15 * unit) + 'px';
+              txtDiv.style.marginTop = '4px';
+              txtDiv.style.lineHeight = '1.45';
+              txtDiv.textContent = he.text;
+              row.appendChild(txtDiv);
+
+              if (he.choiceTaken) {
+                var chDiv = document.createElement('div');
+                chDiv.style.marginTop = '5px';
+                chDiv.style.fontSize = Math.round(12 * unit) + 'px';
+                chDiv.style.opacity = '0.85';
+                chDiv.textContent = (L.choiceSelectedTag || 'Choice') + ': ' + he.choiceTaken;
+                row.appendChild(chDiv);
+              }
+              body.appendChild(row);
+            }
+          }
+        } else if (state.activeModal === 'gallery') {
+          titleEl.textContent = L.galleryTitle || L.galleryBtn || 'Gallery';
+          var gItems = Array.isArray(DATA.galleryAssets) ? DATA.galleryAssets : [];
+          var safeGallery = [];
+          for (var gi = 0; gi < gItems.length; gi++) {
+            var ga = gItems[gi];
+            if (!ga || !ga.id || !tbHasOwn(assets, ga.id)) continue;
+            var gUrl = tbSanitizeMediaUrl(assets[ga.id].url, 'image');
+            if (!gUrl) continue;
+            safeGallery.push({ id: ga.id, label: ga.label || ga.id, url: gUrl });
+          }
+          if (safeGallery.length === 0) {
+            var emptyG = document.createElement('p');
+            emptyG.style.opacity = '0.75';
+            emptyG.style.textAlign = 'center';
+            emptyG.style.fontSize = Math.round(15 * unit) + 'px';
+            emptyG.textContent = L.galleryEmpty || 'No images in gallery.';
+            body.appendChild(emptyG);
+          } else {
+            var gGrid = document.createElement('div');
+            gGrid.className = 'vn-gallery-grid';
+            for (var gj = 0; gj < safeGallery.length; gj++) {
+              var gFig = document.createElement('figure');
+              gFig.className = 'vn-gallery-item';
+              var gImg = document.createElement('img');
+              gImg.className = 'vn-gallery-img';
+              gImg.src = safeGallery[gj].url;
+              gImg.alt = safeGallery[gj].label;
+              var gCap = document.createElement('figcaption');
+              gCap.className = 'vn-gallery-cap';
+              gCap.textContent = safeGallery[gj].label;
+              gFig.appendChild(gImg);
+              gFig.appendChild(gCap);
+              gGrid.appendChild(gFig);
+            }
+            body.appendChild(gGrid);
+          }
+        } else if (state.activeModal === 'save' || state.activeModal === 'load') {
+          var isSaveMode = state.activeModal === 'save';
+          titleEl.textContent = isSaveMode ? L.saveBtn : L.loadBtn;
+
+          var toolbar = document.createElement('div');
+          toolbar.className = 'vn-save-toolbar';
+          if (isSaveMode) {
+            var nameInput = document.createElement('input');
+            nameInput.type = 'text';
+            nameInput.maxLength = 80;
+            nameInput.className = 'vn-save-name-input';
+            nameInput.placeholder = L.saveNamePlaceholder || 'Save name (optional)';
+            nameInput.value = state.draftSaveName || '';
+            nameInput.oninput = function () {
+              state.draftSaveName = nameInput.value;
+            };
+            toolbar.appendChild(nameInput);
+          } else {
+            var noteInline = document.createElement('span');
+            noteInline.className = 'vn-storage-note';
+            noteInline.textContent = L.storageNotice || '';
+            toolbar.appendChild(noteInline);
+          }
+
+          var fileInput = document.createElement('input');
+          fileInput.type = 'file';
+          fileInput.accept = '.json,application/json';
+          fileInput.style.display = 'none';
+          fileInput.onchange = function () {
+            var f = fileInput.files && fileInput.files[0];
+            if (f && typeof f.text === 'function') {
+              f.text().then(function (txt) {
+                tbImportSaveText(txt);
+              }).catch(function () {
+                state.importError = L.importErrorInvalid || 'Invalid save file.';
+                render();
+              });
+            }
+            fileInput.value = '';
+          };
+          toolbar.appendChild(fileInput);
+
+          var importBtn = document.createElement('button');
+          importBtn.type = 'button';
+          importBtn.className = 'vn-action-btn';
+          importBtn.setAttribute('data-import-save-btn', '1');
+          importBtn.style.padding = Math.round(6 * unit) + 'px ' + Math.round(12 * unit) + 'px';
+          importBtn.style.fontSize = Math.round(12 * unit) + 'px';
+          importBtn.textContent = L.importSaveBtn || 'Import JSON';
+          importBtn.onclick = function () {
+            fileInput.click();
+          };
+          toolbar.appendChild(importBtn);
+          body.appendChild(toolbar);
+
+          if (isSaveMode && L.storageNotice) {
+            var storageP = document.createElement('p');
+            storageP.className = 'vn-storage-note';
+            storageP.textContent = L.storageNotice;
+            body.appendChild(storageP);
+          }
+
+          if (state.importError) {
+            var errDiv = document.createElement('div');
+            errDiv.className = 'vn-import-error';
+            errDiv.setAttribute('role', 'alert');
+            errDiv.textContent = state.importError;
+            body.appendChild(errDiv);
+          }
+
+          if (state.pendingOverwriteSlot !== null) {
+            var owBar = document.createElement('div');
+            owBar.className = 'vn-overwrite-bar';
+            owBar.setAttribute('role', 'alertdialog');
+            var owText = document.createElement('div');
+            owText.style.fontSize = Math.round(13 * unit) + 'px';
+            owText.textContent = (L.overwriteTitle || 'Overwrite') + ': ' + String(L.overwriteConfirmText || 'Overwrite slot {slot}?').replace('{slot}', String(state.pendingOverwriteSlot));
+            owBar.appendChild(owText);
+
+            var owBtns = document.createElement('div');
+            owBtns.className = 'vn-quick-bar';
+            if (state.pendingImportData) {
+              var slotSelect = document.createElement('select');
+              slotSelect.className = 'vn-overwrite-slot-select';
+              slotSelect.setAttribute('data-overwrite-slot-select', '1');
+              slotSelect.style.padding = Math.round(5 * unit) + 'px ' + Math.round(8 * unit) + 'px';
+              slotSelect.style.fontSize = Math.round(12 * unit) + 'px';
+              slotSelect.style.borderRadius = '6px';
+              slotSelect.style.border = '1px solid rgba(255,255,255,0.25)';
+              slotSelect.style.backgroundColor = 'rgba(0,0,0,0.45)';
+              slotSelect.style.color = theme.textColor || '#f1f5f9';
+              for (var os = 1; os <= VN_SAVE_SLOTS; os++) {
+                var opt = document.createElement('option');
+                opt.value = String(os);
+                opt.textContent = String(L.slotLabel || 'Slot {slot}').replace('{slot}', String(os));
+                if (os === state.pendingOverwriteSlot) opt.selected = true;
+                slotSelect.appendChild(opt);
+              }
+              slotSelect.onchange = function () {
+                state.pendingOverwriteSlot = Math.max(1, Math.min(VN_SAVE_SLOTS, Number(slotSelect.value) || 1));
+                owText.textContent = (L.overwriteTitle || 'Overwrite') + ': ' + String(L.overwriteConfirmText || 'Overwrite slot {slot}?').replace('{slot}', String(state.pendingOverwriteSlot));
+              };
+              owBtns.appendChild(slotSelect);
+            }
+            var owConfirm = document.createElement('button');
+            owConfirm.type = 'button';
+            owConfirm.className = 'nav-btn';
+            owConfirm.setAttribute('data-overwrite-confirm', '1');
+            owConfirm.style.backgroundColor = theme.accentColor || '#f5b041';
+            owConfirm.style.border = 'none';
+            owConfirm.style.color = '#070a14';
+            owConfirm.style.padding = Math.round(5 * unit) + 'px ' + Math.round(12 * unit) + 'px';
+            owConfirm.style.fontSize = Math.round(12 * unit) + 'px';
+            owConfirm.textContent = L.confirmBtn || 'Confirm';
+            owConfirm.onclick = function () {
+              if (state.pendingImportData) {
+                tbConfirmImportOverwrite(state.pendingOverwriteSlot);
+              } else {
+                tbSaveToSlot(state.pendingOverwriteSlot, state.draftSaveName);
+              }
+            };
+            var owCancel = document.createElement('button');
+            owCancel.type = 'button';
+            owCancel.className = 'vn-action-btn';
+            owCancel.style.padding = Math.round(5 * unit) + 'px ' + Math.round(12 * unit) + 'px';
+            owCancel.style.fontSize = Math.round(12 * unit) + 'px';
+            owCancel.textContent = L.cancelBtn || 'Cancel';
+            owCancel.onclick = function () {
+              state.pendingOverwriteSlot = null;
+              state.pendingImportData = null;
+              render();
+            };
+            owBtns.appendChild(owConfirm);
+            owBtns.appendChild(owCancel);
+            owBar.appendChild(owBtns);
+            body.appendChild(owBar);
+          }
+
+          var grid = document.createElement('div');
+          grid.className = 'vn-slot-grid';
+          var slotMap = tbLoadSaveSlots();
+
+          function appendSlotCard(slotIdx, isAutoCard) {
+            var slotData = slotMap[slotIdx];
+            var sCard = document.createElement('div');
+            sCard.className = isAutoCard ? 'vn-slot-card vn-auto-slot-card' : 'vn-slot-card';
+            sCard.setAttribute('data-save-slot', String(slotIdx));
+
+            var sHead = document.createElement('div');
+            sHead.className = 'panel-row-flex';
+            var sTitle = document.createElement('div');
+            sTitle.style.fontWeight = '700';
+            sTitle.style.fontSize = Math.round(14 * unit) + 'px';
+            sTitle.style.color = theme.accentColor || '#f5b041';
+            sTitle.textContent = isAutoCard
+              ? (L.autoSaveLabel || 'Auto-Save')
+              : String(L.slotLabel || 'Slot {slot}').replace('{slot}', String(slotIdx));
+            sHead.appendChild(sTitle);
+            if (slotData && slotData.savedAt) {
+              var sTime = document.createElement('span');
+              sTime.style.fontSize = '11px';
+              sTime.style.opacity = '0.7';
+              sTime.textContent = new Date(slotData.savedAt).toLocaleString();
+              sHead.appendChild(sTime);
+            }
+            sCard.appendChild(sHead);
+
+            if (slotData && slotData.saveName) {
+              var sName = document.createElement('div');
+              sName.style.fontSize = '12px';
+              sName.style.fontWeight = '600';
+              sName.textContent = slotData.saveName;
+              sCard.appendChild(sName);
+            }
+
+            var sDesc = document.createElement('div');
+            sDesc.style.fontSize = Math.round(13 * unit) + 'px';
+            sDesc.style.opacity = slotData ? '0.92' : '0.55';
+            sDesc.textContent = slotData ? ((slotData.speaker ? slotData.speaker + ': ' : '') + (slotData.excerpt || '...')) : L.emptySlot;
+            sCard.appendChild(sDesc);
+
+            if (slotData && slotData.characterSummary) {
+              var sChars = document.createElement('div');
+              sChars.style.fontSize = '11px';
+              sChars.style.opacity = '0.65';
+              sChars.textContent = slotData.characterSummary;
+              sCard.appendChild(sChars);
+            }
+
+            var sBtns = document.createElement('div');
+            sBtns.className = 'vn-quick-bar';
+            var actBtn = document.createElement('button');
+            actBtn.type = 'button';
+            actBtn.className = 'vn-action-btn';
+            actBtn.style.padding = Math.round(6 * unit) + 'px ' + Math.round(12 * unit) + 'px';
+            actBtn.style.fontSize = Math.round(13 * unit) + 'px';
+            var showSaveAct = isSaveMode && !isAutoCard;
+            actBtn.textContent = showSaveAct ? L.saveBtn : L.loadBtn;
+            actBtn.disabled = !showSaveAct && !slotData;
+            actBtn.onclick = function () {
+              if (showSaveAct) {
+                if (slotData) {
+                  state.pendingOverwriteSlot = slotIdx;
+                  render();
+                } else {
+                  tbSaveToSlot(slotIdx, state.draftSaveName);
+                }
+              } else {
+                tbLoadFromSlot(slotIdx);
+              }
+            };
+            sBtns.appendChild(actBtn);
+
+            if (slotData) {
+              var expBtn = document.createElement('button');
+              expBtn.type = 'button';
+              expBtn.className = 'vn-action-btn';
+              expBtn.setAttribute('data-export-slot', String(slotIdx));
+              expBtn.style.padding = Math.round(6 * unit) + 'px ' + Math.round(10 * unit) + 'px';
+              expBtn.style.fontSize = Math.round(12 * unit) + 'px';
+              expBtn.textContent = L.exportSaveBtn || 'JSON';
+              expBtn.onclick = function () {
+                tbExportSaveSlot(slotIdx);
+              };
+              sBtns.appendChild(expBtn);
+
+              var delBtn = document.createElement('button');
+              delBtn.type = 'button';
+              delBtn.className = 'vn-action-btn';
+              delBtn.style.padding = Math.round(6 * unit) + 'px ' + Math.round(10 * unit) + 'px';
+              delBtn.style.fontSize = Math.round(12 * unit) + 'px';
+              delBtn.textContent = L.deleteSlot;
+              delBtn.onclick = function () {
+                tbDeleteSaveSlot(slotIdx);
+              };
+              sBtns.appendChild(delBtn);
+            }
+
+            sCard.appendChild(sBtns);
+            grid.appendChild(sCard);
+          }
+
+          if (slotMap[VN_AUTO_SAVE_SLOT]) {
+            appendSlotCard(VN_AUTO_SAVE_SLOT, true);
+          }
+          for (var sNum = 1; sNum <= VN_SAVE_SLOTS; sNum++) {
+            appendSlotCard(sNum, false);
+          }
+          body.appendChild(grid);
+        } else if (state.activeModal === 'settings') {
+          titleEl.textContent = L.settingsTitle;
+          var speedRow = document.createElement('div');
+          speedRow.className = 'panel-row panel-row-flex';
+          speedRow.style.padding = Math.round(10 * unit) + 'px ' + Math.round(14 * unit) + 'px';
+          var speedLbl = document.createElement('span');
+          speedLbl.style.fontWeight = '600';
+          speedLbl.style.fontSize = Math.round(15 * unit) + 'px';
+          speedLbl.textContent = L.textSpeedLabel;
+          speedRow.appendChild(speedLbl);
+
+          var speedGrp = document.createElement('div');
+          speedGrp.className = 'vn-speed-group';
+          var presets = [
+            { id: 'scene', label: L.speedScene },
+            { id: 'slow', label: L.speedSlow },
+            { id: 'medium', label: L.speedMedium },
+            { id: 'fast', label: L.speedFast },
+            { id: 'instant', label: L.speedInstant }
+          ];
+          for (var sp = 0; sp < presets.length; sp++) {
+            (function (p) {
+              var spBtn = document.createElement('button');
+              spBtn.type = 'button';
+              spBtn.className = 'vn-speed-btn';
+              spBtn.textContent = p.label;
+              spBtn.style.padding = Math.round(6 * unit) + 'px ' + Math.round(10 * unit) + 'px';
+              spBtn.style.fontSize = Math.round(13 * unit) + 'px';
+              if (state.textSpeedPreset === p.id) {
+                spBtn.style.backgroundColor = theme.accentColor || '#f5b041';
+                spBtn.style.color = '#070a14';
+                spBtn.style.borderColor = theme.accentColor || '#f5b041';
+              }
+              spBtn.onclick = function () {
+                state.textSpeedPreset = p.id;
+                tbSavePrefs();
+                render();
+              };
+              speedGrp.appendChild(spBtn);
+            })(presets[sp]);
+          }
+          speedRow.appendChild(speedGrp);
+          body.appendChild(speedRow);
+
+          var inVolRow = document.createElement('div');
+          inVolRow.className = 'panel-row';
+          inVolRow.style.padding = Math.round(10 * unit) + 'px ' + Math.round(14 * unit) + 'px';
+          var inVolLbl = document.createElement('div');
+          inVolLbl.style.fontWeight = '600';
+          inVolLbl.style.fontSize = Math.round(15 * unit) + 'px';
+          inVolLbl.textContent = L.volumeLabel + ': ' + (state.muted ? 0 : state.volumePct) + '%';
+          inVolRow.appendChild(inVolLbl);
+          var inVolRange = document.createElement('input');
+          inVolRange.type = 'range';
+          inVolRange.min = '0';
+          inVolRange.max = '100';
+          inVolRange.value = String(state.muted ? 0 : state.volumePct);
+          inVolRange.className = 'volume-range';
+          inVolRange.oninput = function () {
+            var val = Math.max(0, Math.min(100, Math.round(Number(inVolRange.value) || 0)));
+            state.volumePct = val;
+            state.muted = val === 0;
+            bgm.volume = val / 100;
+            bgm.muted = state.muted;
+            inVolLbl.textContent = L.volumeLabel + ': ' + (state.muted ? 0 : state.volumePct) + '%';
+          };
+          inVolRow.appendChild(inVolRange);
+          body.appendChild(inVolRow);
+        }
+
+        card.appendChild(body);
+        backdrop.appendChild(card);
+        stage.appendChild(backdrop);
       }
 
       function tbIsInteractiveTarget(target) {
@@ -1003,17 +1795,66 @@ export const RUNTIME_RENDERER_JS = `      function render() {
           skipActiveIntro();
           return;
         }
+        if (e.key === 'Escape') {
+          if (state.activeModal) {
+            e.preventDefault();
+            state.pendingOverwriteSlot = null;
+            state.pendingImportData = null;
+            state.activeModal = null;
+            render();
+            return;
+          }
+          if (state.screen === 'playing') {
+            e.preventDefault();
+            state.autoPlay = false;
+            state.skipRead = false;
+            state.activeModal = 'menu';
+            render();
+            return;
+          }
+        }
         if (state.screen !== 'playing') return;
+        if (tbIsArrowBlockedTarget(e.target)) return;
+
+        var lower = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+        if (lower === 'm') {
+          e.preventDefault();
+          state.autoPlay = false;
+          state.skipRead = false;
+          state.activeModal = state.activeModal === 'menu' ? null : 'menu';
+          render();
+          return;
+        }
+        if (lower === 'h') {
+          e.preventDefault();
+          state.autoPlay = false;
+          state.skipRead = false;
+          state.activeModal = state.activeModal === 'history' ? null : 'history';
+          render();
+          return;
+        }
+        if (lower === 'a' && !state.activeModal) {
+          e.preventDefault();
+          state.autoPlay = !state.autoPlay;
+          if (state.autoPlay) state.skipRead = false;
+          render();
+          return;
+        }
+        if (state.activeModal) return;
+
+        if (/^[1-9]$/.test(e.key) && currentChoicePickerHandler) {
+          e.preventDefault();
+          currentChoicePickerHandler(Number(e.key) - 1);
+          return;
+        }
         if (e.key === 'Enter' || e.key === ' ') {
           if (tbIsInteractiveTarget(e.target)) return;
           e.preventDefault();
-          if (currentAdvanceHandler) currentAdvanceHandler();
+          if (currentAdvanceHandler) currentAdvanceHandler({ detail: 1 });
         } else if (e.key === 'ArrowRight') {
-          if (tbIsArrowBlockedTarget(e.target)) return;
           e.preventDefault();
-          if (currentAdvanceHandler) currentAdvanceHandler();
+          if (currentAdvanceHandler) currentAdvanceHandler({ detail: 1 });
         } else if (e.key === 'ArrowLeft') {
-          if (tbIsArrowBlockedTarget(e.target)) return;
           e.preventDefault();
           goBackScene();
         }
@@ -1030,5 +1871,6 @@ export const RUNTIME_RENDERER_JS = `      function render() {
         }
       });
 
+      tbRecoverSavesFromIdb();
       render();
     })();`;

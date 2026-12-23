@@ -293,20 +293,20 @@ export function computeCspSha256Source(textContent: string): string {
 }
 
 export interface ExportCspOptions {
-  mode: 'single-html' | 'zip-package';
+  mode: 'single-html' | 'zip-package' | 'pwa-package';
   allowGoogleFonts: boolean;
   inlineStyleShaSource?: string;
   inlineScriptShaSource?: string;
 }
 
 export function buildExportCspContent(options: ExportCspOptions): string {
-  const scriptSrc =
-    options.mode === 'zip-package'
-      ? "script-src 'self'"
-      : `script-src ${options.inlineScriptShaSource || "'self'"}`;
+  const isExternalBundle = options.mode === 'zip-package' || options.mode === 'pwa-package';
+  const scriptSrc = isExternalBundle
+    ? "script-src 'self'"
+    : `script-src ${options.inlineScriptShaSource || "'self'"}`;
 
   const styleParts: string[] = [];
-  if (options.mode === 'zip-package') {
+  if (isExternalBundle) {
     styleParts.push("'self'");
   } else if (options.inlineStyleShaSource) {
     styleParts.push(options.inlineStyleShaSource);
@@ -321,19 +321,29 @@ export function buildExportCspContent(options: ExportCspOptions): string {
 
   const imgSrc = "img-src 'self' data: blob:";
   const mediaSrc = "media-src 'self' data: blob:";
+  const connectSrc =
+    options.mode === 'pwa-package'
+      ? options.allowGoogleFonts
+        ? "connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com"
+        : "connect-src 'self'"
+      : "connect-src 'none'";
+  const workerSrc = options.mode === 'pwa-package' ? "worker-src 'self'" : "worker-src 'none'";
 
-  return [
+  const directives = [
     "default-src 'none'",
     scriptSrc,
     `style-src ${styleParts.join(' ')}`,
     imgSrc,
     mediaSrc,
     fontSrc,
-    "connect-src 'none'",
-    "worker-src 'none'",
+    connectSrc,
+    workerSrc,
+    ...(options.mode === 'pwa-package' ? ["manifest-src 'self'"] : []),
     "frame-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
-  ].join('; ');
+  ];
+
+  return directives.join('; ');
 }

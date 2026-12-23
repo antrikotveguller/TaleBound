@@ -10,11 +10,181 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import {useI18n} from '../i18n/I18nContext';
+import {resolveCoreUiFallback} from '../i18n/languageDetection';
+import {CoreUiLanguageCode} from '../types/project';
 
 interface BetaWelcomeModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
+
+interface BetaWelcomeCopy {
+  title: string;
+  closeLabel: string;
+  welcomeHeading: string;
+  devNotice1: string;
+  devNotice2: string;
+  contactHeading: string;
+  emailLabel: string;
+  supportHeading: string;
+  supportP1: string;
+  supportP2: string;
+  supportThanks: string;
+  githubCta: string;
+  fiubyCta: string;
+  developerLabel: string;
+}
+
+const BETA_WELCOME_COPY: Record<CoreUiLanguageCode, BetaWelcomeCopy> = {
+  tr: {
+    title: 'TaleBound — Beta Sürümü',
+    closeLabel: 'Kapat',
+    welcomeHeading: 'TaleBound’ın beta sürümüne hoş geldiniz!',
+    devNotice1:
+      'TaleBound hâlâ geliştirme aşamasındadır. Bu nedenle uygulamayı kullanırken bazı hatalarla, eksik özelliklerle veya beklenmeyen sorunlarla karşılaşabilirsiniz.',
+    devNotice2:
+      'Karşılaştığınız hataları veya önerilerinizi bana iletmeniz, TaleBound’ın gelişmesine büyük katkı sağlayacaktır.',
+    contactHeading: 'Hata Bildirimi ve İletişim',
+    emailLabel: 'E-posta',
+    supportHeading: 'TaleBound’a Destek Olun',
+    supportP1:
+      'TaleBound’ı GitHub üzerinden ücretsiz olarak kullanabilir ve geliştirme sürecini takip edebilirsiniz.',
+    supportP2:
+      'Eğer projeyi beğeniyor ve geliştirme sürecinin tamamlanmasına katkıda bulunmak istiyorsanız, Fiuby üzerinden satın alarak bana destek olabilirsiniz.',
+    supportThanks:
+      'Her geri bildirim, her paylaşım ve her destek benim için çok değerli. TaleBound’ı birlikte daha iyi bir noktaya taşımak için teşekkür ederim!',
+    githubCta: 'Ücretsiz Kullanım — GitHub',
+    fiubyCta: 'Projeye Destek Ol — Fiuby',
+    developerLabel: 'Geliştirici:',
+  },
+  az: {
+    title: 'TaleBound — Beta Versiyası',
+    closeLabel: 'Bağla',
+    welcomeHeading: 'TaleBound-un beta versiyasına xoş gəlmisiniz!',
+    devNotice1:
+      'TaleBound hələ inkişaf mərhələsindədir. Buna görə tətbiqdən istifadə edərkən bəzi xətalar, çatışmayan funksiyalar və ya gözlənilməz hallar ilə qarşılaşa bilərsiniz.',
+    devNotice2:
+      'Qarşılaşdığınız xətaları və ya təkliflərinizi mənə bildirməyiniz TaleBound-un inkişafına böyük töhfə verəcək.',
+    contactHeading: 'Xəta Bildirişi və Əlaqə',
+    emailLabel: 'E-poçt',
+    supportHeading: 'TaleBound-a Dəstək Olun',
+    supportP1:
+      'TaleBound-u GitHub üzərindən ödənişsiz istifadə edə və inkişaf prosesini izləyə bilərsiniz.',
+    supportP2:
+      'Layihəni bəyənirsinizsə və inkişaf prosesinin tamamlanmasına dəstək olmaq istəyirsinizsə, Fiuby üzərindən əldə edərək mənə dəstək ola bilərsiniz.',
+    supportThanks:
+      'Hər rəy, hər paylaşım və hər dəstək mənim üçün çox dəyərlidir. TaleBound-u birlikdə daha yaxşı səviyyəyə gətirmək üçün təşəkkür edirəm!',
+    githubCta: 'Pulsuz İstifadə — GitHub',
+    fiubyCta: 'Layihəyə Dəstək Ol — Fiuby',
+    developerLabel: 'Tərtibatçı:',
+  },
+  en: {
+    title: 'TaleBound — Beta Release',
+    closeLabel: 'Close',
+    welcomeHeading: 'Welcome to the TaleBound beta release!',
+    devNotice1:
+      'TaleBound is still in active development. You may encounter occasional bugs, missing features, or unexpected behavior while using the studio.',
+    devNotice2:
+      'Sharing any bugs or suggestions you discover will greatly help improve TaleBound.',
+    contactHeading: 'Bug Reports & Contact',
+    emailLabel: 'Email',
+    supportHeading: 'Support TaleBound',
+    supportP1:
+      'You can use TaleBound for free on GitHub and follow its ongoing development.',
+    supportP2:
+      'If you enjoy the project and want to help bring development to completion, you can support the project by purchasing it on Fiuby.',
+    supportThanks:
+      'Every piece of feedback, every share, and every bit of support means a lot. Thank you for helping make TaleBound better together!',
+    githubCta: 'Use Free — GitHub',
+    fiubyCta: 'Support Project — Fiuby',
+    developerLabel: 'Developer:',
+  },
+  ru: {
+    title: 'TaleBound — Бета-версия',
+    closeLabel: 'Закрыть',
+    welcomeHeading: 'Добро пожаловать в бета-версию TaleBound!',
+    devNotice1:
+      'TaleBound всё ещё находится в активной разработке. Во время работы вы можете столкнуться с ошибками, отсутствующими функциями или неожиданным поведением.',
+    devNotice2:
+      'Ваши сообщения об ошибках и предложения очень помогут в дальнейшем развитии TaleBound.',
+    contactHeading: 'Сообщения об ошибках и контакты',
+    emailLabel: 'Эл. почта',
+    supportHeading: 'Поддержать TaleBound',
+    supportP1:
+      'Вы можете бесплатно пользоваться TaleBound на GitHub и следить за ходом разработки.',
+    supportP2:
+      'Если вам нравится проект и вы хотите помочь довести разработку до конца, вы можете поддержать его, приобретя на Fiuby.',
+    supportThanks:
+      'Каждый отзыв, каждая рекомендация и любая поддержка очень ценны. Спасибо, что помогаете развивать TaleBound!',
+    githubCta: 'Бесплатно — GitHub',
+    fiubyCta: 'Поддержать проект — Fiuby',
+    developerLabel: 'Разработчик:',
+  },
+  es: {
+    title: 'TaleBound — Versión Beta',
+    closeLabel: 'Cerrar',
+    welcomeHeading: '¡Te damos la bienvenida a la versión beta de TaleBound!',
+    devNotice1:
+      'TaleBound sigue en desarrollo activo. Es posible que encuentres errores puntuales, funciones incompletas o comportamientos inesperados al usarlo.',
+    devNotice2:
+      'Enviar los errores o sugerencias que encuentres ayudará enormemente al crecimiento de TaleBound.',
+    contactHeading: 'Reporte de errores y contacto',
+    emailLabel: 'Correo electrónico',
+    supportHeading: 'Apoya a TaleBound',
+    supportP1:
+      'Puedes usar TaleBound gratis en GitHub y seguir de cerca su proceso de desarrollo.',
+    supportP2:
+      'Si te gusta el proyecto y quieres contribuir a completar su desarrollo, puedes apoyarme adquiriéndolo en Fiuby.',
+    supportThanks:
+      'Cada comentario, cada mención y cada muestra de apoyo es muy valiosa. ¡Gracias por ayudarnos a llevar TaleBound más lejos!',
+    githubCta: 'Uso gratuito — GitHub',
+    fiubyCta: 'Apoyar el proyecto — Fiuby',
+    developerLabel: 'Desarrollador:',
+  },
+  fr: {
+    title: 'TaleBound — Version Bêta',
+    closeLabel: 'Fermer',
+    welcomeHeading: 'Bienvenue dans la version bêta de TaleBound !',
+    devNotice1:
+      'TaleBound est toujours en cours de développement. Vous pouvez rencontrer certains bugs, fonctionnalités manquantes ou comportements inattendus.',
+    devNotice2:
+      'Me signaler les bugs rencontrés ou vos suggestions contribuera grandement à l’évolution de TaleBound.',
+    contactHeading: 'Signalement de bugs et contact',
+    emailLabel: 'E-mail',
+    supportHeading: 'Soutenir TaleBound',
+    supportP1:
+      'Vous pouvez utiliser TaleBound gratuitement sur GitHub et suivre l’avancement du développement.',
+    supportP2:
+      'Si vous appréciez le projet et souhaitez contribuer à finaliser son développement, vous pouvez me soutenir en l’achetant sur Fiuby.',
+    supportThanks:
+      'Chaque retour, chaque partage et chaque soutien compte énormément. Merci d’aider à faire progresser TaleBound !',
+    githubCta: 'Gratuit — GitHub',
+    fiubyCta: 'Soutenir le projet — Fiuby',
+    developerLabel: 'Développeur :',
+  },
+  ja: {
+    title: 'TaleBound — ベータ版',
+    closeLabel: '閉じる',
+    welcomeHeading: 'TaleBound ベータ版へようこそ！',
+    devNotice1:
+      'TaleBound は現在も開発中です。そのため、使用中に一部 の不具合や未実装の機能、予期しない動作が発生する場合があります。',
+    devNotice2:
+      '見つけた不具合やご提案をお知らせいただくことで、TaleBound の改善に大きく役立ちます。',
+    contactHeading: '不具合報告とお問い合わせ',
+    emailLabel: 'メール',
+    supportHeading: 'TaleBound を支援する',
+    supportP1:
+      'GitHub から TaleBound を無料で利用し、開発の進捗を追うことができます。',
+    supportP2:
+      'このプロジェクトを気に入っていただけたら、Fiuby から購入して開発の完成を支援していただけると幸いです。',
+    supportThanks:
+      'すべてのフィードバック、シェア、ご支援に心より感謝します。一緒に TaleBound をより良くしていきましょう！',
+    githubCta: '無料で使う — GitHub',
+    fiubyCta: 'プロジェクトを支援 — Fiuby',
+    developerLabel: '開発者:',
+  },
+};
 
 const BETA_LINKS = {
   instagram: 'https://www.instagram.com/antrikotveguller/',
@@ -34,6 +204,8 @@ const FOCUSABLE_SELECTOR = [
 ].join(', ');
 
 export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
+  const {lang, direction} = useI18n();
+  const copy = BETA_WELCOME_COPY[resolveCoreUiFallback(lang)];
   const prefersReducedMotion = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -107,7 +279,8 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
       aria-modal="true"
       aria-labelledby="beta-welcome-title"
       aria-describedby="beta-welcome-intro"
-      lang="tr"
+      lang={lang}
+      dir={direction}
       onClick={onClose}
       initial={prefersReducedMotion ? {opacity: 1} : {opacity: 0}}
       animate={{opacity: 1}}
@@ -135,7 +308,7 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
                 id="beta-welcome-title"
                 className="font-display text-sm font-bold tracking-tight text-[var(--ui-text)] sm:text-base"
               >
-                TaleBound — Beta Sürümü
+                {copy.title}
               </h2>
             </div>
           </div>
@@ -143,8 +316,8 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Kapat"
-            title="Kapat"
+            aria-label={copy.closeLabel}
+            title={copy.closeLabel}
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-text-muted)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -159,15 +332,13 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
             className="space-y-1.5 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-3 sm:p-3.5"
           >
             <p className="font-display text-[13px] font-semibold text-[var(--ui-accent-fg)] sm:text-sm">
-              TaleBound’ın beta sürümüne hoş geldiniz!
+              {copy.welcomeHeading}
             </p>
             <p className="text-xs leading-relaxed text-[var(--ui-text-muted)]">
-              TaleBound hâlâ geliştirme aşamasındadır. Bu nedenle uygulamayı kullanırken bazı
-              hatalarla, eksik özelliklerle veya beklenmeyen sorunlarla karşılaşabilirsiniz.
+              {copy.devNotice1}
             </p>
             <p className="text-xs leading-relaxed text-[var(--ui-text-muted)]">
-              Karşılaştığınız hataları veya önerilerinizi bana iletmeniz, TaleBound’ın gelişmesine
-              büyük katkı sağlayacaktır.
+              {copy.devNotice2}
             </p>
           </div>
 
@@ -177,7 +348,7 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
               id="beta-contact-heading"
               className="text-xs font-semibold tracking-wide text-[var(--ui-text)]"
             >
-              Hata Bildirimi ve İletişim
+              {copy.contactHeading}
             </h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <a
@@ -243,7 +414,7 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
                   />
                   <span className="min-w-0">
                     <span className="block truncate text-xs font-semibold text-[var(--ui-text)]">
-                      E-posta
+                      {copy.emailLabel}
                     </span>
                     <span className="block truncate font-studio-mono text-[10px] text-[var(--ui-text-muted)]">
                       antrikotveguller@gmail.com
@@ -267,21 +438,12 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
               id="beta-support-heading"
               className="text-xs font-semibold tracking-wide text-[var(--ui-text)]"
             >
-              TaleBound’a Destek Olun
+              {copy.supportHeading}
             </h3>
             <div className="space-y-1.5 text-xs leading-relaxed text-[var(--ui-text-muted)]">
-              <p>
-                TaleBound’ı GitHub üzerinden ücretsiz olarak kullanabilir ve geliştirme sürecini
-                takip edebilirsiniz.
-              </p>
-              <p>
-                Eğer projeyi beğeniyor ve geliştirme sürecinin tamamlanmasına katkıda bulunmak
-                istiyorsanız, Fiuby üzerinden satın alarak bana destek olabilirsiniz.
-              </p>
-              <p className="text-[var(--ui-text)]">
-                Her geri bildirim, her paylaşım ve her destek benim için çok değerli. TaleBound’ı
-                birlikte daha iyi bir noktaya taşımak için teşekkür ederim!
-              </p>
+              <p>{copy.supportP1}</p>
+              <p>{copy.supportP2}</p>
+              <p className="text-[var(--ui-text)]">{copy.supportThanks}</p>
             </div>
 
             {/* Primary External Link Buttons */}
@@ -293,7 +455,7 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
                 className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-[var(--ui-border-strong)] bg-[var(--ui-surface-2)] px-3 py-2 text-center text-xs font-semibold text-[var(--ui-text)] transition-colors hover:border-[var(--ui-accent-border)] hover:bg-[var(--ui-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)]"
               >
                 <Github className="h-3.5 w-3.5 shrink-0 text-[var(--ui-accent-fg)]" aria-hidden="true" />
-                <span>Ücretsiz Kullanım — GitHub</span>
+                <span>{copy.githubCta}</span>
                 <ExternalLink className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
               </a>
 
@@ -304,7 +466,7 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
                 className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-[var(--ui-accent-border)] bg-[var(--ui-accent-soft)] px-3 py-2 text-center text-xs font-semibold text-[var(--ui-accent-fg)] transition-colors hover:bg-[var(--ui-accent)] hover:text-[var(--ui-accent-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)]"
               >
                 <HeartHandshake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Projeye Destek Ol — Fiuby</span>
+                <span>{copy.fiubyCta}</span>
                 <ExternalLink className="h-3 w-3 shrink-0 opacity-85" aria-hidden="true" />
               </a>
             </div>
@@ -314,7 +476,8 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
         {/* Footer */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-4 py-2.5 sm:px-5">
           <span className="text-[11px] font-medium text-[var(--ui-text-muted)]">
-            Geliştirici: <strong className="font-semibold text-[var(--ui-text)]">Arif Kılıç</strong>
+            {copy.developerLabel}{' '}
+            <strong className="font-semibold text-[var(--ui-text)]">Arif Kılıç</strong>
           </span>
 
           <button
@@ -322,7 +485,7 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
             onClick={onClose}
             className="inline-flex min-h-8 shrink-0 items-center justify-center rounded-lg bg-[var(--ui-accent)] px-4 py-1.5 text-xs font-semibold text-[var(--ui-accent-text)] transition-colors hover:bg-[var(--ui-accent-hover)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)]"
           >
-            Kapat
+            {copy.closeLabel}
           </button>
         </div>
       </motion.div>

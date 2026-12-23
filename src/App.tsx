@@ -71,6 +71,11 @@ const StepPreviewAndExport = lazyWithRetry(() =>
     default: m.StepPreviewAndExport,
   })),
 );
+const AppIdentityEditorModal = lazyWithRetry(() =>
+  import('./components/appIdentity/AppIdentityEditorModal').then((m) => ({
+    default: m.AppIdentityEditorModal,
+  })),
+);
 
 function StepChunkFallback() {
   return (
@@ -97,6 +102,7 @@ export default function App() {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isLegalOpen, setIsLegalOpen] = useState(false);
   const [isPlayerOpen, setIsPlayerOpen] = useState(false);
+  const [isAppIdentityOpen, setIsAppIdentityOpen] = useState(false);
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() => {
@@ -268,6 +274,9 @@ export default function App() {
     deleteStageLocation,
     applyVisualEffect,
     setPreferredExportMode,
+    updateAppIdentity,
+    resetAppIdentity,
+    updatePwaConfig,
     exportProjectJson,
     inspectImportFile,
     importInspectedBackup,
@@ -847,6 +856,7 @@ export default function App() {
                         if (sceneId) selectScene(sceneId);
                         setStep(step);
                       }}
+                      onOpenAppIdentity={() => setIsAppIdentityOpen(true)}
                       onExportJson={exportProjectJson}
                     />
                   )}
@@ -856,11 +866,13 @@ export default function App() {
                       project={project}
                       assetMetas={assetMetas}
                       onOpenPlayer={() => setIsPlayerOpen(true)}
+                      onOpenAppIdentity={() => setIsAppIdentityOpen(true)}
                       onJumpToStep={(step, sceneId) => {
                         if (sceneId) selectScene(sceneId);
                         setStep(step);
                       }}
                       onChangePreferredExportMode={setPreferredExportMode}
+                      onUpdatePwaConfig={updatePwaConfig}
                       onChangeGameLanguage={setGameLanguage}
                       onChangeResolution={setResolution}
                       onNotify={showNotice}
@@ -1146,6 +1158,25 @@ export default function App() {
               onEnsureAssetUrls={ensureAssetUrlsBatch}
               onUpdateAudioSettings={updateAudioSettings}
               onClose={() => setIsPlayerOpen(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {project && isAppIdentityOpen && (
+        <ErrorBoundary scopeLabel="AppIdentityEditorModal" resetKeys={[isAppIdentityOpen]}>
+          <Suspense fallback={null}>
+            <AppIdentityEditorModal
+              isOpen={isAppIdentityOpen}
+              project={project}
+              assetMetas={assetMetas}
+              assetUrls={assetUrls}
+              onEnsureAssetUrls={ensureAssetUrlsBatch}
+              onUploadAssetToPool={uploadAssetToPool}
+              onUpdateAppIdentity={updateAppIdentity}
+              onResetAppIdentity={resetAppIdentity}
+              onNotify={showNotice}
+              onClose={() => setIsAppIdentityOpen(false)}
             />
           </Suspense>
         </ErrorBoundary>

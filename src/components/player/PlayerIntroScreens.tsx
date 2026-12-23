@@ -1,8 +1,11 @@
+import {useState} from 'react';
 import {motion, useReducedMotion} from 'motion/react';
 import {useI18n} from '../../i18n/I18nContext';
 import {AssetMeta} from '../../types/project';
-import {ENGINE_INTRO_LOGO_SRC} from '../../utils/introSequence';
+import {getEngineIntroLogoCandidates} from '../../utils/introSequence';
 import {PlayerScreen} from './PlayerTopBar';
+
+const LOGO_CANDIDATES = getEngineIntroLogoCandidates();
 
 interface PlayerIntroScreensProps {
   screen: PlayerScreen;
@@ -27,6 +30,15 @@ export function PlayerIntroScreens({
 }: PlayerIntroScreensProps) {
   const {t} = useI18n();
   const prefersReducedMotion = useReducedMotion();
+  const [logoCandidateIdx, setLogoCandidateIdx] = useState(0);
+
+  const handleEngineLogoImgError = () => {
+    if (logoCandidateIdx + 1 < LOGO_CANDIDATES.length) {
+      setLogoCandidateIdx((prev) => prev + 1);
+    } else {
+      onEngineLogoError();
+    }
+  };
 
   if (screen === 'engine-intro') {
     return (
@@ -34,10 +46,9 @@ export function PlayerIntroScreens({
         aria-label="TaleBound Engine Intro"
         onClick={onSkipCurrentIntro}
         style={{
-          backgroundColor: '#080809',
           fontFamily: '"Plus Jakarta Sans", sans-serif',
         }}
-        className={`absolute inset-0 z-30 flex cursor-pointer flex-col items-center justify-center transition-opacity duration-[800ms] ease-out select-none ${
+        className={`absolute inset-0 z-30 flex cursor-pointer flex-col items-center justify-center bg-[#090b11] bg-[radial-gradient(circle_at_50%_48%,rgba(206,151,90,0.08)_0%,rgba(9,11,17,0)_58%)] transition-opacity duration-[800ms] ease-out select-none ${
           introFadingOut ? 'opacity-0' : 'opacity-100'
         }`}
       >
@@ -46,7 +57,7 @@ export function PlayerIntroScreens({
             initial={prefersReducedMotion ? {opacity: 1, scale: 1} : {opacity: 0, scale: 0.94}}
             animate={{opacity: 1, scale: 1}}
             transition={{duration: prefersReducedMotion ? 0 : 1.2, ease: [0.16, 1, 0.3, 1]}}
-            className="mix-blend-lighten flex items-center justify-center"
+            className="flex items-center justify-center"
           >
             {engineLogoError ? (
               <div
@@ -54,7 +65,7 @@ export function PlayerIntroScreens({
                   width: `${Math.round(300 * unit)}px`,
                   height: `${Math.round(300 * unit)}px`,
                 }}
-                className="flex flex-col items-center justify-center rounded-xl border border-[#2E2821] bg-[#11100F] px-6"
+                className="flex flex-col items-center justify-center px-6"
               >
                 <span
                   style={{fontSize: `${Math.round(30 * unit)}px`}}
@@ -71,10 +82,10 @@ export function PlayerIntroScreens({
               </div>
             ) : (
               <img
-                src={ENGINE_INTRO_LOGO_SRC}
+                src={LOGO_CANDIDATES[logoCandidateIdx]}
                 alt="TaleBound pixel art logo"
                 referrerPolicy="no-referrer"
-                onError={onEngineLogoError}
+                onError={handleEngineLogoImgError}
                 style={{
                   width: `${Math.round(310 * unit)}px`,
                   height: `${Math.round(310 * unit)}px`,

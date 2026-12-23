@@ -300,4 +300,33 @@ describe('projectValidation', () => {
     expect(preserved.scenes[0].characters[0].name).toBe('Deniz');
     expect(preserved.scenes[0].choices?.[0].label).toBe('İlerle');
   });
+
+  it('generates/preserves unique non-generic storyUid and sanitizes pwaConfig persistence', () => {
+    const legacyRaw = {
+      ...createDefaultProject('tr'),
+      projectId: 'active-project',
+      storyUid: 'active-project',
+      pwaConfig: {
+        profile: 'offline-ready',
+        displayMode: 'fullscreen',
+        orientation: 'landscape',
+        cacheVersion: 'My App v2!',
+        includeOfflinePage: true,
+        enableInstallPrompt: true,
+        maxCacheMb: 999,
+        offlineStrictFonts: true,
+      },
+    };
+    const validated = validateProject(legacyRaw);
+    expect(validated.storyUid).toBeTruthy();
+    expect(validated.storyUid).not.toBe('active-project');
+    expect(validated.pwaConfig?.profile).toBe('offline-ready');
+    expect(validated.pwaConfig?.displayMode).toBe('fullscreen');
+    expect(validated.pwaConfig?.maxCacheMb).toBe(250);
+    expect(validated.pwaConfig?.cacheVersion).toBe('my-app-v2');
+
+    const revalidated = validateProject(validated);
+    expect(revalidated.storyUid).toBe(validated.storyUid);
+    expect(revalidated.pwaConfig).toEqual(validated.pwaConfig);
+  });
 });

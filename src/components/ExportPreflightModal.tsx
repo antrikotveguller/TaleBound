@@ -393,7 +393,9 @@ export function ExportPreflightModal({
             <span>
               {exportMode === 'zip-package'
                 ? t('exportPreflightModal.exportAnywayZipBtn')
-                : t('exportPreflightModal.exportAnywayHtmlBtn')}
+                : exportMode === 'pwa-package'
+                  ? t('pwaExport.exportPreflightBtn')
+                  : t('exportPreflightModal.exportAnywayHtmlBtn')}
             </span>
           </button>
         </div>

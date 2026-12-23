@@ -16,13 +16,16 @@ import {
   ExportPackageMode,
   GameResolutionId,
   LanguageCode,
+  PwaExportConfig,
   TaleboundProject,
   WizardStep,
 } from '../../types/project';
+import {createDefaultPwaExportConfig} from '../../utils/export/pwaBuilder';
 import {formatBytesTr} from '../../utils/formatters';
 import {
   auditProjectExportReadiness,
   estimateExportSizes,
+  exportPwaGamePackage,
   exportSingleHtmlGame,
   exportZipGamePackage,
 } from '../../utils/gameExporter';
@@ -31,13 +34,16 @@ import {analyzeProjectForExport, ExportValidationReport} from '../../utils/proje
 import {GAME_RESOLUTIONS} from '../../utils/resolution';
 import {GameLanguageSelector} from '../GameLanguageSelector';
 import {ExportPreflightModal} from '../ExportPreflightModal';
+import {PwaExportCard} from '../export/PwaExportCard';
 
 interface StepPreviewAndExportProps {
   project: TaleboundProject;
   assetMetas: AssetMeta[];
   onOpenPlayer: () => void;
+  onOpenAppIdentity?: () => void;
   onJumpToStep?: (step: WizardStep, sceneId?: string) => void;
   onChangePreferredExportMode: (mode: ExportPackageMode) => void;
+  onUpdatePwaConfig?: (config: PwaExportConfig) => void;
   onChangeGameLanguage: (lang: LanguageCode) => void;
   onChangeResolution: (resolution: GameResolutionId) => void;
   onNotify: (type: 'info' | 'success' | 'error', text: string) => void;
@@ -47,8 +53,10 @@ export function StepPreviewAndExport({
   project,
   assetMetas,
   onOpenPlayer,
+  onOpenAppIdentity,
   onJumpToStep,
   onChangePreferredExportMode,
+  onUpdatePwaConfig,
   onChangeGameLanguage,
   onChangeResolution,
   onNotify,
@@ -56,6 +64,15 @@ export function StepPreviewAndExport({
   const {lang, t} = useI18n();
   const [exportingMode, setExportingMode] = useState<ExportPackageMode | null>(null);
   const [offlineStrict, setOfflineStrict] = useState<boolean>(false);
+  const [fallbackPwaConfig, setFallbackPwaConfig] = useState<PwaExportConfig>(() =>
+    project.pwaConfig ?? createDefaultPwaExportConfig(project, 'standalone'),
+  );
+  const pwaConfig = project.pwaConfig ?? fallbackPwaConfig;
+
+  const handleChangePwaConfig = (nextConfig: PwaExportConfig) => {
+    setFallbackPwaConfig(nextConfig);
+    onUpdatePwaConfig?.(nextConfig);
+  };
   const [pendingPreflight, setPendingPreflight] = useState<{
     mode: ExportPackageMode;
     report: ExportValidationReport;
@@ -103,7 +120,12 @@ export function StepPreviewAndExport({
       const result =
         mode === 'single-html'
           ? await exportSingleHtmlGame(project, {offlineStrict, signal: controller.signal})
-          : await exportZipGamePackage(project, {offlineStrict, signal: controller.signal});
+          : mode === 'zip-package'
+            ? await exportZipGamePackage(project, {offlineStrict, signal: controller.signal})
+            : await exportPwaGamePackage(project, pwaConfig, {
+                offlineStrict: offlineStrict || pwaConfig.offlineStrictFonts,
+                signal: controller.signal,
+              });
 
       if (!mountedRef.current) return;
       if (result.missingAssetIds.length > 0 || result.report.hasIssues) {
@@ -117,7 +139,13 @@ export function StepPreviewAndExport({
       } else {
         onNotify(
           'success',
-          t(mode === 'single-html' ? 'exporter.exportSuccessHtml' : 'exporter.exportSuccessZip'),
+          t(
+            mode === 'single-html'
+              ? 'exporter.exportSuccessHtml'
+              : mode === 'zip-package'
+                ? 'exporter.exportSuccessZip'
+                : 'pwaExport.exportSuccess',
+          ),
         );
       }
     } catch (err) {
@@ -157,6 +185,7 @@ export function StepPreviewAndExport({
 
   const handleExportSingleHtml = () => void requestExport('single-html');
   const handleExportZip = () => void requestExport('zip-package');
+  const handleExportPwa = () => void requestExport('pwa-package');
 
   return (
     <section aria-labelledby="step-5-heading" className="space-y-6">
@@ -531,6 +560,24 @@ export function StepPreviewAndExport({
           </div>
         </div>
       </div>
+
+      {/* Export Option 3: Progressive Web App (PWA) Package */}
+      <PwaExportCard
+        project={project}
+        assetMetas={assetMetas}
+        config={pwaConfig}
+        estimatedZipBytes={sizeEstimate.estimatedZipBytes}
+        rawMediaBytes={sizeEstimate.rawMediaBytes}
+        isPreferred={preferredMode === 'pwa-package'}
+        isExporting={exportingMode === 'pwa-package'}
+        isDisabled={exportingMode !== null}
+        onChangeConfig={handleChangePwaConfig}
+        onSetPreferred={() => onChangePreferredExportMode('pwa-package')}
+        onExport={handleExportPwa}
+        onCancel={cancelActiveExport}
+        onOpenAppIdentity={onOpenAppIdentity}
+      />
+
       <ExportPreflightModal
         isOpen={Boolean(pendingPreflight)}
         exportMode={pendingPreflight?.mode ?? null}

@@ -21,6 +21,8 @@ import {
   resolveExportGameLanguage,
   resolveExportRuntimeLabels,
 } from './runtimeLabels';
+import {buildVnGameKey, resolveVnGameId, VN_GAME_VERSION_DEFAULT} from '../vnPlayerEngine';
+import {sanitizeMenuLayout} from '../menuLayout';
 import {isRtlLanguageCode} from '../../data/turkicLanguages';
 
 const JSON_SCRIPT_ESCAPE_MAP: Record<string, string> = {
@@ -139,7 +141,12 @@ export function buildStandaloneGameHtml(
   processedUrlsMap: Record<string, string> = {},
   options?: BuildStandaloneHtmlOptions,
 ): string {
-  const mode = options?.mode === 'zip-package' ? 'zip-package' : 'single-html';
+  const mode =
+    options?.mode === 'pwa-package'
+      ? 'pwa-package'
+      : options?.mode === 'zip-package'
+        ? 'zip-package'
+        : 'single-html';
   const offlineStrict = Boolean(options?.offlineStrict);
   const gameLang = resolveExportGameLanguage(project.gameLanguage, project.additionalLanguages);
   const isRtl = isRtlLanguageCode(gameLang);
@@ -210,8 +217,29 @@ export function buildStandaloneGameHtml(
   const safeAssetsMap = sanitizeEmbeddedAssetsMap(assetsMap);
   const safeProcessedUrlsMap = sanitizeProcessedUrlsMap(processedUrlsMap);
   const safeEngineLogoSrc = isSafeRuntimeMediaUrl(engineLogoSrc, 'image') ? engineLogoSrc : '';
+  const safeGameKey = buildVnGameKey(project.mainMenu.gameTitle, project.scenes[0]?.id);
+  const safeGameId = resolveVnGameId(project, safeGameKey);
+  const safeMenuLayout = project.mainMenu.menuLayout
+    ? sanitizeMenuLayout(project.mainMenu.menuLayout)
+    : null;
+  const galleryAssets = Object.keys(safeAssetsMap)
+    .filter((assetId) => {
+      const url = safeAssetsMap[assetId]?.url || '';
+      if (/^data:audio\//i.test(url)) return false;
+      if (/\.(mp3|wav|ogg|m4a|aac|flac|opus)(\?|$)/i.test(url)) return false;
+      if (assetId === project.mainMenu.musicAssetId) return false;
+      if (project.scenes.some((sc) => sc.musicAssetId === assetId)) return false;
+      return true;
+    })
+    .map((assetId, idx) => ({
+      id: assetId,
+      label: `#${idx + 1}`,
+    }));
 
   const payloadJson = safeJsonForHtmlScript({
+    gameKey: safeGameKey,
+    gameId: safeGameId,
+    gameVersion: VN_GAME_VERSION_DEFAULT,
     resolution: resSpec,
     gameLanguage: gameLang,
     languages: allLanguages,
@@ -219,6 +247,8 @@ export function buildStandaloneGameHtml(
     audioSettings: project.audioSettings ?? {muted: false, volume: 80},
     theme: safeTheme,
     mainMenu: normalizedMainMenu,
+    menuLayout: safeMenuLayout,
+    galleryAssets,
     scenes: normalizedScenes,
     assets: safeAssetsMap,
     processedUrls: safeProcessedUrlsMap,
@@ -235,24 +265,67 @@ export function buildStandaloneGameHtml(
   const allowGoogleFonts = fontHeadTags.length > 0;
   const htmlDirAttr = isRtl ? ' dir="rtl"' : '';
 
-  if (mode === 'zip-package') {
+  if (mode === 'zip-package' || mode === 'pwa-package') {
     const cssHref = escapeHtmlText(sanitizeRelativeAssetRef(options?.externalCssHref, './styles.css'));
     const scriptSrc = escapeHtmlText(sanitizeRelativeAssetRef(options?.externalScriptSrc, './runtime.js'));
     const cspContent = escapeHtmlDoubleQuotedAttr(
       buildExportCspContent({
-        mode: 'zip-package',
+        mode,
         allowGoogleFonts,
       }),
     );
+
+    const pwaMetaTags: string[] = [];
+    let pwaClientTag = '';
+    if (mode === 'pwa-package' && options?.pwa) {
+      const pwa = options.pwa;
+      const manifestHref = escapeHtmlDoubleQuotedAttr(
+        sanitizeRelativeAssetRef(pwa.manifestHref, './manifest.webmanifest'),
+      );
+      const clientSrc = escapeHtmlDoubleQuotedAttr(
+        sanitizeRelativeAssetRef(pwa.pwaClientScriptSrc, './pwa-client.js'),
+      );
+      const safeThemeHex = escapeHtmlDoubleQuotedAttr(sanitizeCssColor(pwa.themeColor, '#0F172A'));
+      const appleTitle = escapeHtmlDoubleQuotedAttr(pwa.appleTitle || title);
+
+      pwaMetaTags.push(`  <meta name="theme-color" content="${safeThemeHex}" />`);
+      pwaMetaTags.push(`  <meta name="mobile-web-app-capable" content="yes" />`);
+      pwaMetaTags.push(`  <meta name="apple-mobile-web-app-capable" content="yes" />`);
+      pwaMetaTags.push(`  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />`);
+      pwaMetaTags.push(`  <meta name="apple-mobile-web-app-title" content="${appleTitle}" />`);
+      pwaMetaTags.push(`  <link rel="manifest" href="${manifestHref}" />`);
+      if (pwa.favicon16Href) {
+        const href = escapeHtmlDoubleQuotedAttr(sanitizeRelativeAssetRef(pwa.favicon16Href, './assets/icons/favicon-16x16.png'));
+        pwaMetaTags.push(`  <link rel="icon" type="image/png" sizes="16x16" href="${href}" />`);
+      }
+      if (pwa.favicon32Href) {
+        const href = escapeHtmlDoubleQuotedAttr(sanitizeRelativeAssetRef(pwa.favicon32Href, './assets/icons/favicon-32x32.png'));
+        pwaMetaTags.push(`  <link rel="icon" type="image/png" sizes="32x32" href="${href}" />`);
+      }
+      if (pwa.favicon48Href) {
+        const href = escapeHtmlDoubleQuotedAttr(sanitizeRelativeAssetRef(pwa.favicon48Href, './assets/icons/favicon-48x48.png'));
+        pwaMetaTags.push(`  <link rel="icon" type="image/png" sizes="48x48" href="${href}" />`);
+      }
+      if (pwa.appleTouchIconHref) {
+        const href = escapeHtmlDoubleQuotedAttr(sanitizeRelativeAssetRef(pwa.appleTouchIconHref, './assets/icons/apple-touch-icon.png'));
+        pwaMetaTags.push(`  <link rel="apple-touch-icon" sizes="180x180" href="${href}" />`);
+      }
+      pwaClientTag = `\n  <script defer src="${clientSrc}"></script>`;
+    }
+
+    const viewportContent =
+      mode === 'pwa-package'
+        ? 'width=device-width, initial-scale=1.0, viewport-fit=cover'
+        : 'width=device-width, initial-scale=1.0';
 
     return `<!doctype html>
 <html lang="${escapeHtmlDoubleQuotedAttr(gameLang)}"${htmlDirAttr}>
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="${viewportContent}" />
   <meta http-equiv="Content-Security-Policy" content="${cspContent}" />
   <title>${title}</title>
-${fontHeadTags ? `${fontHeadTags}\n` : ''}  <link rel="stylesheet" href="${cssHref}" />
+${pwaMetaTags.length > 0 ? `${pwaMetaTags.join('\n')}\n` : ''}${fontHeadTags ? `${fontHeadTags}\n` : ''}  <link rel="stylesheet" href="${cssHref}" />
 </head>
 <body>
   <div id="viewport" class="viewport"${htmlDirAttr}>
@@ -262,7 +335,7 @@ ${fontHeadTags ? `${fontHeadTags}\n` : ''}  <link rel="stylesheet" href="${cssHr
   </div>
   <audio id="bgm" loop></audio>
   <script id="talebound-data" type="application/json">${payloadJson}</script>
-  <script defer src="${scriptSrc}"></script>
+  <script defer src="${scriptSrc}"></script>${pwaClientTag}
 </body>
 </html>`;
   }

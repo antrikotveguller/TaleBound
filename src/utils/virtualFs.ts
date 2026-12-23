@@ -1,5 +1,10 @@
 import {resolveCoreUiFallback} from '../i18n/languageDetection';
 import {
+  APP_IDENTITY_ICON_FOLDER,
+  collectAppIdentityAssetIds,
+  countAppIdentityAssetUsages,
+} from './appIdentity';
+import {
   AssetMeta,
   CoreUiLanguageCode,
   LanguageCode,
@@ -164,6 +169,9 @@ export function inferAssetFolder(
   if (project.mainMenu.backgroundAssetId === meta.assetId || project.mainMenu.introAssetId === meta.assetId) {
     return 'backgrounds';
   }
+  if (collectAppIdentityAssetIds(project.appIdentity).includes(meta.assetId)) {
+    return APP_IDENTITY_ICON_FOLDER;
+  }
   for (const scene of project.scenes) {
     if (scene.backgroundAssetId === meta.assetId) {
       return 'backgrounds';
@@ -186,6 +194,7 @@ export function countAssetUsages(
   if (project.mainMenu.backgroundAssetId === assetId) count += 1;
   if (project.mainMenu.introAssetId === assetId) count += 1;
   if (project.mainMenu.musicAssetId === assetId) count += 1;
+  count += countAppIdentityAssetUsages(project.appIdentity, assetId);
   for (const scene of project.scenes) {
     if (scene.backgroundAssetId === assetId) count += 1;
     if (scene.musicMode === 'custom' && scene.musicAssetId === assetId) count += 1;
@@ -208,6 +217,12 @@ export function buildAssetUsageCountMap(
   inc(project.mainMenu.backgroundAssetId);
   inc(project.mainMenu.introAssetId);
   inc(project.mainMenu.musicAssetId);
+  if (project.appIdentity) {
+    inc(project.appIdentity.originalSourceAssetId);
+    for (const id of Object.values(project.appIdentity.icons)) {
+      inc(id);
+    }
+  }
   for (const scene of project.scenes) {
     inc(scene.backgroundAssetId);
     if (scene.musicMode === 'custom') {
@@ -228,6 +243,9 @@ export function collectActiveProjectAssetIds(
   if (project.mainMenu.backgroundAssetId) ids.add(project.mainMenu.backgroundAssetId);
   if (project.mainMenu.introAssetId) ids.add(project.mainMenu.introAssetId);
   if (project.mainMenu.musicAssetId) ids.add(project.mainMenu.musicAssetId);
+  for (const id of collectAppIdentityAssetIds(project.appIdentity)) {
+    ids.add(id);
+  }
   for (const scene of project.scenes) {
     if (scene.backgroundAssetId) ids.add(scene.backgroundAssetId);
     if (scene.musicMode === 'custom' && scene.musicAssetId) ids.add(scene.musicAssetId);
@@ -252,6 +270,9 @@ export function collectVisibleProjectAssetIds(
   if (project.mainMenu.backgroundAssetId) ids.add(project.mainMenu.backgroundAssetId);
   if (project.mainMenu.introAssetId) ids.add(project.mainMenu.introAssetId);
   if (project.mainMenu.musicAssetId) ids.add(project.mainMenu.musicAssetId);
+  for (const id of collectAppIdentityAssetIds(project.appIdentity)) {
+    ids.add(id);
+  }
 
   const scenes = project.scenes;
   const activeIdx = project.selectedSceneId

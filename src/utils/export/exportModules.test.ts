@@ -1,11 +1,12 @@
 import JSZip from 'jszip';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {createDefaultProject} from '../../data/genreTemplates';
 import type {AssetRecord} from '../../types/project';
 import {DEFAULT_VISUAL_EFFECT, DITHER_PALETTES} from '../ditherCatalog';
 import {buildExportRuntimeScript} from '../exportRuntimeScript';
 import {
   collectEffectTaskAssetIds,
+  fetchEngineIntroLogoBlob,
   sanitizeZipAssetFileName,
   throwIfExportAborted,
 } from './assetProcessor';
@@ -181,5 +182,26 @@ describe('export modular decomposition', () => {
         missingAssetIds: [],
       }),
     ).toThrow(/CSP/i);
+  });
+
+  it('fetchEngineIntroLogoBlob rejects 200 OK SPA HTML fallbacks and resolves a genuine transparent PNG blob', async () => {
+    const htmlFallbackFetch = vi.fn(async () => ({
+      ok: true,
+      headers: {
+        get: (name: string) => (name.toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : null),
+      },
+      blob: async () => new Blob(['<!doctype html><html></html>'], {type: 'text/html'}),
+    }));
+    vi.stubGlobal('fetch', htmlFallbackFetch);
+
+    try {
+      const logoBlob = await fetchEngineIntroLogoBlob();
+      expect(logoBlob).not.toBeNull();
+      expect(logoBlob!.type).toBe('image/png');
+      const header = new Uint8Array(await logoBlob!.slice(0, 8).arrayBuffer());
+      expect(Array.from(header)).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

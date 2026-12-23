@@ -68,14 +68,14 @@ describe('Complete Azerbaijani (az) localization', () => {
     document.documentElement.dir = 'ltr';
   });
 
-  it('covers 100% of tr.ts keys (942 raw, 922 translatable + 20 invariants) with identical placeholders and zero empties/extras', () => {
+  it('covers 100% of tr.ts keys (1201 raw, 1181 translatable + 20 invariants) with identical placeholders and zero empties/extras', () => {
     const trFlat = flattenLeaves(tr as unknown as TranslationTree);
     const azFlat = flattenLeaves(az);
     const rawKeys = getTotalUiKeys();
     const translatableKeys = getTranslatableCoreUiKeys();
 
-    expect(rawKeys.length).toBe(942);
-    expect(translatableKeys.length).toBe(922);
+    expect(rawKeys.length).toBe(1201);
+    expect(translatableKeys.length).toBe(1181);
     expect(Object.keys(azFlat).length).toBe(rawKeys.length);
 
     for (const key of rawKeys) {
@@ -104,10 +104,10 @@ describe('Complete Azerbaijani (az) localization', () => {
     expect(meta.direction).toBe('ltr');
 
     const info = getUiLanguageVerificationInfo('az');
-    expect(info.totalCoreKeys).toBe(942);
+    expect(info.totalCoreKeys).toBe(1201);
     expect(info.invariantKeys).toBe(20);
-    expect(info.totalTranslatableCoreKeys).toBe(922);
-    expect(info.presentDirectKeys).toBe(922);
+    expect(info.totalTranslatableCoreKeys).toBe(1181);
+    expect(info.presentDirectKeys).toBe(1181);
     expect(info.missingKeys).toBe(0);
     expect(info.emptyKeys).toBe(0);
     expect(info.invalidOrExtraKeys).toBe(0);

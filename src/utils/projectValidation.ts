@@ -1,4 +1,9 @@
-import {ACTIVE_PROJECT_ID, createDefaultProject, getGenreTemplate} from '../data/genreTemplates';
+import {
+  ACTIVE_PROJECT_ID,
+  createDefaultProject,
+  createLocalId,
+  getGenreTemplate,
+} from '../data/genreTemplates';
 import {normalizeAboutProfile} from '../data/aboutDefaults';
 import {detectSystemUiLanguage, isValidUiLanguage} from '../i18n/languageDetection';
 import {
@@ -7,9 +12,14 @@ import {
   MenuTranslation,
   SceneCharacter,
   SceneChoice,
+  SceneConditionOperator,
   SceneItem,
   SceneTranslation,
+  SceneVariableCondition,
+  SceneVariableEffect,
+  SceneVariableEffectOp,
   StageLocation,
+  StoryVariableValue,
   TaleboundProject,
   TypewriterSoundId,
   UiThemeId,
@@ -36,6 +46,9 @@ import {
   normalizeMenuHexColor,
 } from './menuButtonStyle';
 import {DEFAULT_RESOLUTION_ID, isValidResolutionId} from './resolution';
+import {sanitizeMenuLayout} from './menuLayout';
+import {sanitizeAppIdentity} from './appIdentity';
+import {sanitizePwaExportConfig} from './export/pwaBuilder';
 import {isValidUiThemeId} from './uiThemes';
 import {
   BUILTIN_STAGE_LOCATIONS,
@@ -192,6 +205,55 @@ function normalizeMenuTranslations(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
+const VALID_CONDITION_OPS = new Set<SceneConditionOperator>([
+  'eq',
+  'neq',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'truthy',
+]);
+
+const VALID_EFFECT_OPS = new Set<SceneVariableEffectOp>(['set', 'add', 'toggle', 'clear']);
+
+function sanitizeVariableValue(val: unknown): StoryVariableValue | undefined {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : undefined;
+  if (typeof val === 'string') return val.slice(0, 128);
+  return undefined;
+}
+
+function normalizeSceneCondition(raw: unknown): SceneVariableCondition | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const variable = typeof raw.variable === 'string' ? raw.variable.trim().slice(0, 64) : '';
+  if (!variable || !isSafeRecordKey(variable)) return undefined;
+  const operator =
+    typeof raw.operator === 'string' && VALID_CONDITION_OPS.has(raw.operator as SceneConditionOperator)
+      ? (raw.operator as SceneConditionOperator)
+      : 'eq';
+  const value = operator === 'truthy' ? undefined : sanitizeVariableValue(raw.value);
+  return value === undefined ? {variable, operator} : {variable, operator, value};
+}
+
+function normalizeSceneVariableEffects(rawList: unknown): SceneVariableEffect[] | undefined {
+  if (!Array.isArray(rawList) || rawList.length === 0) return undefined;
+  const out: SceneVariableEffect[] = [];
+  for (let i = 0; i < rawList.length && out.length < 16; i += 1) {
+    const raw = rawList[i];
+    if (!isPlainObject(raw)) continue;
+    const variable = typeof raw.variable === 'string' ? raw.variable.trim().slice(0, 64) : '';
+    if (!variable || !isSafeRecordKey(variable)) continue;
+    const op =
+      typeof raw.op === 'string' && VALID_EFFECT_OPS.has(raw.op as SceneVariableEffectOp)
+        ? (raw.op as SceneVariableEffectOp)
+        : 'set';
+    const value = op === 'toggle' || op === 'clear' ? undefined : sanitizeVariableValue(raw.value);
+    out.push(value === undefined ? {variable, op} : {variable, op, value});
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function normalizeSceneChoices(
   rawChoices: unknown,
   options: {strictLimits: boolean; strictReferences: boolean; sceneId: string},
@@ -276,6 +338,8 @@ function normalizeSceneChoices(
           ? rawItem.targetSceneId.trim()
           : null,
       translations: normalizedTranslations,
+      condition: normalizeSceneCondition(rawItem.condition),
+      variableEffects: normalizeSceneVariableEffects(rawItem.variableEffects),
     });
   }
 
@@ -468,6 +532,35 @@ function breakParentCycles(scenes: SceneItem[], strictReferences = false): void 
       cursor = byId.get(cursor.parentId);
     }
   }
+}
+
+const GENERIC_STORY_UIDS = new Set(['active-project', 'default', 'talebound_default']);
+
+function resolveValidatedStoryUid(
+  rawStoryUid: unknown,
+  rawProjectId: unknown,
+  fallbackStoryUid?: string,
+): string {
+  const candidates = [rawStoryUid, rawProjectId];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    const trimmed = candidate.trim().slice(0, 64);
+    if (
+      trimmed.length > 0 &&
+      /^[a-zA-Z0-9_-]+$/.test(trimmed) &&
+      !GENERIC_STORY_UIDS.has(trimmed.toLowerCase())
+    ) {
+      return trimmed;
+    }
+  }
+  if (
+    typeof fallbackStoryUid === 'string' &&
+    fallbackStoryUid.trim().length > 0 &&
+    !GENERIC_STORY_UIDS.has(fallbackStoryUid.trim().toLowerCase())
+  ) {
+    return fallbackStoryUid.trim();
+  }
+  return createLocalId('story');
 }
 
 export function validateProjectSchemaVersion(
@@ -745,6 +838,7 @@ export function validateProject(
         strictReferences,
         sceneId: id,
       }),
+      variableEffects: normalizeSceneVariableEffects(rawScene.variableEffects),
       nodePosition,
       characters: sanitizeCharacters(rawScene.characters, validLocationIds, {
         strictLimits,
@@ -824,12 +918,14 @@ export function validateProject(
       ? raw.updatedAt
       : defaults.updatedAt;
   const revision = normalizeProjectRevision(raw.revision, 1);
+  const storyUid = resolveValidatedStoryUid(raw.storyUid, raw.projectId, defaults.storyUid);
 
   return {
     ...defaults,
     schemaVersion: 2,
     revision,
     projectId: ACTIVE_PROJECT_ID,
+    storyUid,
     uiLanguage: uiLang,
     uiTheme: normalizedUiTheme,
     gameLanguage: normalizedGameLang,
@@ -999,6 +1095,33 @@ export function validateProject(
             ) ?? rawMenu.creditsExtraText)
           : defaults.mainMenu.creditsExtraText,
       translations: normalizeMenuTranslations(rawMenu?.translations, strictLimits),
+      logoAssetId:
+        typeof rawMenu?.logoAssetId === 'string' && rawMenu.logoAssetId.trim().length > 0
+          ? rawMenu.logoAssetId.trim()
+          : null,
+      showContinueButton:
+        typeof rawMenu?.showContinueButton === 'boolean' ? rawMenu.showContinueButton : undefined,
+      continueButtonText:
+        typeof rawMenu?.continueButtonText === 'string' ? rawMenu.continueButtonText.slice(0, 80) : undefined,
+      showNewGameButton:
+        typeof rawMenu?.showNewGameButton === 'boolean' ? rawMenu.showNewGameButton : undefined,
+      newGameButtonText:
+        typeof rawMenu?.newGameButtonText === 'string' ? rawMenu.newGameButtonText.slice(0, 80) : undefined,
+      showLoadButton:
+        typeof rawMenu?.showLoadButton === 'boolean' ? rawMenu.showLoadButton : undefined,
+      loadButtonText:
+        typeof rawMenu?.loadButtonText === 'string' ? rawMenu.loadButtonText.slice(0, 80) : undefined,
+      showGalleryButton:
+        typeof rawMenu?.showGalleryButton === 'boolean' ? rawMenu.showGalleryButton : undefined,
+      galleryButtonText:
+        typeof rawMenu?.galleryButtonText === 'string' ? rawMenu.galleryButtonText.slice(0, 80) : undefined,
+      showExitButton:
+        typeof rawMenu?.showExitButton === 'boolean' ? rawMenu.showExitButton : undefined,
+      exitButtonText:
+        typeof rawMenu?.exitButtonText === 'string' ? rawMenu.exitButtonText.slice(0, 80) : undefined,
+      autoSaveEnabled:
+        typeof rawMenu?.autoSaveEnabled === 'boolean' ? rawMenu.autoSaveEnabled : true,
+      menuLayout: rawMenu?.menuLayout ? sanitizeMenuLayout(rawMenu.menuLayout) : undefined,
       backgroundEffect: rawMenu?.backgroundEffect
         ? normalizeVisualEffect(rawMenu.backgroundEffect)
         : undefined,
@@ -1028,10 +1151,45 @@ export function validateProject(
     })(),
     locations: normalizedLocations,
     preferredExportMode:
-      raw.preferredExportMode === 'zip-package' || raw.preferredExportMode === 'single-html'
+      raw.preferredExportMode === 'zip-package' ||
+      raw.preferredExportMode === 'single-html' ||
+      raw.preferredExportMode === 'pwa-package'
         ? raw.preferredExportMode
         : defaults.preferredExportMode,
     aboutProfile: normalizeAboutProfile(raw.aboutProfile, uiLang),
+    ...(raw.appIdentity !== undefined
+      ? {
+          appIdentity: sanitizeAppIdentity(raw.appIdentity, {
+            mainMenu: {
+              ...defaults.mainMenu,
+              ...(rawMenu ?? {}),
+            },
+            theme: mergedTheme,
+          }),
+        }
+      : {}),
+    ...(raw.pwaConfig !== undefined
+      ? {
+          pwaConfig: sanitizePwaExportConfig(raw.pwaConfig, {
+            projectId: ACTIVE_PROJECT_ID,
+            storyUid,
+            appIdentity:
+              raw.appIdentity !== undefined
+                ? sanitizeAppIdentity(raw.appIdentity, {
+                    mainMenu: {
+                      ...defaults.mainMenu,
+                      ...(rawMenu ?? {}),
+                    },
+                    theme: mergedTheme,
+                  })
+                : undefined,
+            mainMenu: {
+              ...defaults.mainMenu,
+              ...(rawMenu ?? {}),
+            },
+          }),
+        }
+      : {}),
     stage2Prepared: true,
     stage3Prepared: true,
     createdAt,

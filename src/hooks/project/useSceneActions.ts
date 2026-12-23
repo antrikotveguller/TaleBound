@@ -61,7 +61,7 @@ export function useSceneActions({setProject}: UseSceneActionsParams) {
   }, [setProject]);
 
   const addChildScene = useCallback(
-    (parentSceneId: string, choiceLabel?: string): string | null => {
+    (parentSceneId: string, choiceLabel?: string, targetChoiceId?: string): string | null => {
       const childId = createLocalId('scene');
       setProject((prev) => {
         if (!prev) return prev;
@@ -89,18 +89,37 @@ export function useSceneActions({setProject}: UseSceneActionsParams) {
           },
         };
 
-        const nextChoice: SceneChoice = {
-          id: createLocalId('choice'),
-          label: labelText,
-          targetSceneId: childId,
-        };
-
         const updatedScenes = prev.scenes.map((s) => {
           if (s.id !== parentSceneId) return s;
-          return {
-            ...s,
-            choices: [...(s.choices ?? []), nextChoice],
-          };
+          if (targetChoiceId) {
+            return {
+              ...s,
+              choices: (s.choices ?? []).map((c) =>
+                c.id === targetChoiceId ? {...c, targetSceneId: childId} : c,
+              ),
+            };
+          }
+          if (labelText.length > 0) {
+            const nextChoice: SceneChoice = {
+              id: createLocalId('choice'),
+              label: labelText,
+              targetSceneId: childId,
+            };
+            return {
+              ...s,
+              choices: [...(s.choices ?? []), nextChoice],
+            };
+          }
+          // When adding a child scene without a choice label (e.g. "+ Alt Sahne" in Flow/Node view),
+          // link sequentially via nextSceneId if unset rather than injecting an invisible/blank choice
+          // that causes "1" ghost buttons at runtime.
+          if ((s.choices?.length ?? 0) === 0 && !s.nextSceneId) {
+            return {
+              ...s,
+              nextSceneId: childId,
+            };
+          }
+          return s;
         });
         updatedScenes.splice(parentIdx + 1 + existingChildrenCount, 0, childScene);
 
@@ -143,10 +162,13 @@ export function useSceneActions({setProject}: UseSceneActionsParams) {
           id: createLocalId('scene'),
           title: source.title.trim() ? `${source.title} (${copyLabel})` : '',
           translations: copiedTranslations,
+          variableEffects: source.variableEffects?.map((eff) => ({...eff})),
           choices: source.choices?.map((ch) => ({
             ...ch,
             id: createLocalId('choice'),
             translations: ch.translations ? {...ch.translations} : undefined,
+            condition: ch.condition ? {...ch.condition} : undefined,
+            variableEffects: ch.variableEffects?.map((eff) => ({...eff})),
           })),
           nodePosition: source.nodePosition
             ? {x: source.nodePosition.x + 40, y: source.nodePosition.y + 40}

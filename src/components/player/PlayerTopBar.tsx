@@ -1,4 +1,4 @@
-import {Home, Languages, Maximize2, Minimize2, Volume2, VolumeX, X} from 'lucide-react';
+import {Home, Languages, Maximize2, Menu, Minimize2, Volume2, VolumeX, X} from 'lucide-react';
 import {useI18n} from '../../i18n/I18nContext';
 import {CustomGameLanguage, GameResolutionSpec} from '../../types/project';
 
@@ -16,8 +16,7 @@ interface PlayerTopBarProps {
   screen: PlayerScreen;
   settingsButtonLabel: string;
   creditsTitleLabel: string;
-  sceneIndex: number;
-  totalScenes: number;
+  activeSpeaker?: string;
   resSpec: GameResolutionSpec;
   allGameLanguages: CustomGameLanguage[];
   activePlayerLang: string;
@@ -26,6 +25,7 @@ interface PlayerTopBarProps {
   onToggleFullscreen: () => void;
   isMuted: boolean;
   onToggleMute: () => void;
+  onOpenSystemMenu: () => void;
   onReturnToMenu: () => void;
   onClose: () => void;
 }
@@ -35,8 +35,7 @@ export function PlayerTopBar({
   screen,
   settingsButtonLabel,
   creditsTitleLabel,
-  sceneIndex,
-  totalScenes,
+  activeSpeaker,
   resSpec,
   allGameLanguages,
   activePlayerLang,
@@ -45,10 +44,26 @@ export function PlayerTopBar({
   onToggleFullscreen,
   isMuted,
   onToggleMute,
+  onOpenSystemMenu,
   onReturnToMenu,
   onClose,
 }: PlayerTopBarProps) {
   const {t} = useI18n();
+
+  const subtitleText =
+    screen === 'engine-intro'
+      ? t('player.openingLabel')
+      : screen === 'dev-intro'
+        ? t('player.devIntroLabel')
+        : screen === 'menu'
+          ? t('player.menuLabel')
+          : screen === 'settings'
+            ? settingsButtonLabel || t('player.settingsTitle')
+            : screen === 'credits'
+              ? creditsTitleLabel || t('player.creditsTitleFallback')
+              : screen === 'ended'
+                ? t('player.endLabel')
+                : activeSpeaker?.trim() || '';
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] px-4 py-2.5 sm:px-6">
@@ -56,24 +71,16 @@ export function PlayerTopBar({
         <span className="truncate font-display text-sm font-semibold text-[var(--ui-text)]">
           {gameTitle || t('appName')}
         </span>
-        <span aria-hidden="true" className="text-[var(--ui-text-subtle)]">
-          ·
-        </span>
-        <span className="text-xs text-[var(--ui-text-muted)] tabular-nums whitespace-nowrap">
-          {screen === 'engine-intro'
-            ? t('player.openingLabel')
-            : screen === 'dev-intro'
-              ? t('player.devIntroLabel')
-              : screen === 'menu'
-                ? t('player.menuLabel')
-                : screen === 'settings'
-                  ? settingsButtonLabel || t('player.settingsTitle')
-                  : screen === 'credits'
-                    ? creditsTitleLabel || t('player.creditsTitleFallback')
-                    : screen === 'ended'
-                      ? t('player.endLabel')
-                      : t('player.sceneLabel', {current: sceneIndex + 1, total: totalScenes})}
-        </span>
+        {subtitleText && (
+          <>
+            <span aria-hidden="true" className="text-[var(--ui-text-subtle)]">
+              ·
+            </span>
+            <span className="truncate text-xs text-[var(--ui-text-muted)] whitespace-nowrap">
+              {subtitleText}
+            </span>
+          </>
+        )}
         <span className="font-studio-mono hidden rounded border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-1.5 py-0.5 text-[11px] text-[var(--ui-accent-fg)] tabular-nums sm:inline-block">
           {resSpec.width}×{resSpec.height} ({resSpec.aspectRatioLabel})
         </span>
@@ -140,7 +147,18 @@ export function PlayerTopBar({
           )}
         </button>
 
-        {screen !== 'menu' && screen !== 'engine-intro' && screen !== 'dev-intro' && (
+        {screen === 'playing' && (
+          <button
+            type="button"
+            onClick={onOpenSystemMenu}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+          >
+            <Menu className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t('player.menuBtn')}</span>
+          </button>
+        )}
+
+        {(screen === 'settings' || screen === 'credits' || screen === 'ended') && (
           <button
             type="button"
             onClick={onReturnToMenu}

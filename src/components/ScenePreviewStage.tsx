@@ -1143,25 +1143,16 @@ export function ScenePreviewStage({
               padding: `${metrics.dialoguePadY}px ${metrics.dialoguePadX}px`,
             }}
           >
-            <div className="mb-2 flex items-center justify-between gap-3">
-              {resolvedSceneText.speakerName.trim() ? (
+            {resolvedSceneText.speakerName.trim() && (
+              <div className="mb-2 flex items-center justify-between gap-3">
                 <div
                   className="font-bold tracking-wide"
                   style={{color: theme.accentColor, fontSize: `${metrics.speakerFontPx}px`}}
                 >
                   {resolvedSceneText.speakerName}
                 </div>
-              ) : (
-                <span />
-              )}
-              {isMotionTesting && (isSceneTyping || (testCompleted && !hasChoices)) && (
-                <span className="opacity-65" style={{fontSize: `${Math.round(14 * unit)}px`}}>
-                  {isSceneTyping
-                    ? t('preview.clickToComplete')
-                    : t('player.clickToContinueHint')}
-                </span>
-              )}
-            </div>
+              </div>
+            )}
             <p
               className="leading-relaxed"
               style={{
@@ -1177,6 +1168,15 @@ export function ScenePreviewStage({
                   style={{color: theme.accentColor}}
                 >
                   ▍
+                </span>
+              )}
+              {isMotionTesting && !isSceneTyping && testCompleted && !hasChoices && (
+                <span
+                  aria-hidden="true"
+                  className="ms-1.5 inline-block align-baseline text-[0.8em] opacity-85 animate-bounce motion-reduce:animate-none"
+                  style={{color: theme.accentColor}}
+                >
+                  ▾
                 </span>
               )}
             </p>

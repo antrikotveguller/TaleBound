@@ -6,6 +6,8 @@ import {useI18n} from '../i18n/I18nContext';
 import {
   AssetMeta,
   PlayerAudioSettings,
+  SceneChoice,
+  StoryVariableValue,
   TaleboundProject,
 } from '../types/project';
 import {getGameFontStack} from '../utils/dialogueBoxStyle';
@@ -30,12 +32,40 @@ import {
   resolveNextSceneAudio,
   resolveNextSceneIndex,
 } from '../utils/virtualFs';
+import {
+  appendDialogueLog,
+  applyVariableEffects,
+  buildSaveFileEnvelope,
+  buildSaveFileName,
+  buildVnGameKey,
+  buildVnPrefsStorageKey,
+  buildVnReadStorageKey,
+  buildVnSaveStorageKey,
+  evaluateAdvanceInput,
+  filterPlayableChoices,
+  findAvailableImportSlot,
+  getLatestSaveSlot,
+  parseVnSaveSlots,
+  resolveTextSpeedMs,
+  resolveVnGameId,
+  sanitizeVariablesRecord,
+  validateAndParseSaveFile,
+  VN_AUTO_SAVE_SLOT,
+  VN_GAME_VERSION_DEFAULT,
+  VN_MAX_SAVE_FILE_BYTES,
+  VnDialogueLogEntry,
+  VnHistorySnapshot,
+  VnSaveSlotData,
+  VnTextSpeedPreset,
+} from '../utils/vnPlayerEngine';
+import {mirrorSavesToIndexedDb, readSavesFromIndexedDb} from '../utils/vnSaveStorage';
 import {ScaledStageFrame} from './ScaledStageFrame';
 import {PlayerIntroScreens} from './player/PlayerIntroScreens';
 import {PlayerMainMenu} from './player/PlayerMainMenu';
 import {PlayerOverlayModals} from './player/PlayerOverlayModals';
 import {PlayerSceneView} from './player/PlayerSceneView';
 import {PlayerScreen, PlayerTopBar} from './player/PlayerTopBar';
+import {PlayerVnModals, VnActiveModal} from './player/PlayerVnModals';
 
 interface GamePlayerModalProps {
   isOpen: boolean;
@@ -45,6 +75,54 @@ interface GamePlayerModalProps {
   onEnsureAssetUrls?: (assetIds: string[]) => void;
   onUpdateAudioSettings?: (patch: Partial<PlayerAudioSettings>) => void;
   onClose: () => void;
+}
+
+function safeReadStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteStorage(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore quota or blocked storage errors
+  }
+}
+
+function loadReadScenesMap(readKey: string): Record<string, true> {
+  const out: Record<string, true> = {};
+  const raw = safeReadStorage(readKey);
+  if (!raw) return out;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const id of parsed) {
+        if (typeof id === 'string' && id) out[id] = true;
+      }
+    }
+  } catch {
+    return out;
+  }
+  return out;
+}
+
+function loadSavedSpeedPreset(prefsKey: string): VnTextSpeedPreset {
+  const raw = safeReadStorage(prefsKey);
+  if (!raw) return 'scene';
+  try {
+    const parsed = JSON.parse(raw) as {textSpeedPreset?: unknown};
+    const p = parsed?.textSpeedPreset;
+    if (p === 'scene' || p === 'slow' || p === 'medium' || p === 'fast' || p === 'instant') {
+      return p;
+    }
+  } catch {
+    return 'scene';
+  }
+  return 'scene';
 }
 
 export function resolveEffectiveAudioForScene(
@@ -82,14 +160,24 @@ export function GamePlayerModal({
   const [introFadingOut, setIntroFadingOut] = useState(false);
   const [engineLogoError, setEngineLogoError] = useState(false);
   const [sceneIndex, setSceneIndex] = useState(0);
-  const [sceneHistory, setSceneHistory] = useState<
-    {sceneIndex: number; audioAssetId: string | null}[]
-  >([]);
+  const [sceneHistory, setSceneHistory] = useState<VnHistorySnapshot[]>([]);
+  const [variables, setVariables] = useState<Record<string, StoryVariableValue>>({});
+  const [dialogueLog, setDialogueLog] = useState<VnDialogueLogEntry[]>([]);
   const [activeSceneAudioId, setActiveSceneAudioId] = useState<string | null>(
     project.mainMenu.musicAssetId,
   );
   const [sceneRunId, setSceneRunId] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
+
+  const [activeModal, setActiveModal] = useState<VnActiveModal>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [pendingImportSave, setPendingImportSave] = useState<VnSaveSlotData | null>(null);
+  const [isAutoPlay, setIsAutoPlay] = useState(false);
+  const [isSkipRead, setIsSkipRead] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const lastCompletedAtRef = useRef<number>(0);
+  const forceCompleteAfterLoadRef = useRef<boolean>(false);
 
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const {isFullscreen, toggleFullscreen, exitFullscreen} = useFullscreen(playerContainerRef);
@@ -103,6 +191,66 @@ export function GamePlayerModal({
   const [audioHint, setAudioHint] = useState<string | null>(null);
 
   const {theme, mainMenu, scenes} = project;
+  const gameKey = useMemo(
+    () => buildVnGameKey(mainMenu.gameTitle, scenes[0]?.id),
+    [mainMenu.gameTitle, scenes],
+  );
+  const effectiveGameId = useMemo(
+    () => resolveVnGameId(project, gameKey),
+    [project, gameKey],
+  );
+  const saveStorageKey = useMemo(() => buildVnSaveStorageKey(gameKey), [gameKey]);
+  const readStorageKey = useMemo(() => buildVnReadStorageKey(gameKey), [gameKey]);
+  const prefsStorageKey = useMemo(() => buildVnPrefsStorageKey(gameKey), [gameKey]);
+
+  const [saveSlots, setSaveSlots] = useState<Record<number, VnSaveSlotData>>(() =>
+    parseVnSaveSlots(safeReadStorage(buildVnSaveStorageKey(buildVnGameKey(mainMenu.gameTitle, scenes[0]?.id)))),
+  );
+  const [readScenes, setReadScenes] = useState<Record<string, true>>(() =>
+    loadReadScenesMap(buildVnReadStorageKey(buildVnGameKey(mainMenu.gameTitle, scenes[0]?.id))),
+  );
+  const [textSpeedPreset, setTextSpeedPreset] = useState<VnTextSpeedPreset>(() =>
+    loadSavedSpeedPreset(buildVnPrefsStorageKey(buildVnGameKey(mainMenu.gameTitle, scenes[0]?.id))),
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const syncRaw = safeReadStorage(saveStorageKey);
+    const localParsed = parseVnSaveSlots(syncRaw);
+    setSaveSlots(localParsed);
+    setReadScenes(loadReadScenesMap(readStorageKey));
+    setTextSpeedPreset(loadSavedSpeedPreset(prefsStorageKey));
+    if (Object.keys(localParsed).length === 0) {
+      readSavesFromIndexedDb(gameKey).then((idbRaw) => {
+        if (!idbRaw) return;
+        const idbParsed = parseVnSaveSlots(idbRaw);
+        if (Object.keys(idbParsed).length > 0) {
+          setSaveSlots(idbParsed);
+          safeWriteStorage(saveStorageKey, idbRaw);
+        }
+      });
+    }
+  }, [isOpen, gameKey, saveStorageKey, readStorageKey, prefsStorageKey]);
+
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(msg);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const mainMenuMusicAssetIdRef = useRef<string | null>(mainMenu.musicAssetId);
   mainMenuMusicAssetIdRef.current = mainMenu.musicAssetId;
   const devIntroMeta = mainMenu.introAssetId
@@ -124,7 +272,6 @@ export function GamePlayerModal({
       for (const ch of activeScene.characters) {
         ids.push(ch.assetId);
       }
-      // Lookahead for likely next scenes so choices/next feel instant
       const nextIds = new Set<string>();
       if (activeScene.nextSceneId) nextIds.add(activeScene.nextSceneId);
       for (const ch of activeScene.choices ?? []) {
@@ -185,7 +332,6 @@ export function GamePlayerModal({
 
   const desiredAudioUrl = desiredAudioAssetId ? assetUrls[desiredAudioAssetId] : undefined;
 
-  // Reset player state when modal opens/closes: always start with mandatory engine intro
   useEffect(() => {
     if (!isOpen) {
       const audio = audioRef.current;
@@ -202,6 +348,15 @@ export function GamePlayerModal({
       setScreen('engine-intro');
       setSceneIndex(0);
       setSceneHistory([]);
+      setVariables({});
+      setDialogueLog([]);
+      setActiveModal(null);
+      setImportError(null);
+      setPendingImportSave(null);
+      setIsAutoPlay(false);
+      setIsSkipRead(false);
+      setToastMessage(null);
+      lastCompletedAtRef.current = 0;
       setActiveSceneAudioId(mainMenuMusicAssetIdRef.current);
       exitFullscreen();
       return;
@@ -211,11 +366,19 @@ export function GamePlayerModal({
     setScreen('engine-intro');
     setSceneIndex(0);
     setSceneHistory([]);
+    setVariables({});
+    setDialogueLog([]);
+    setActiveModal(null);
+    setImportError(null);
+    setPendingImportSave(null);
+    setIsAutoPlay(false);
+    setIsSkipRead(false);
+    setToastMessage(null);
+    lastCompletedAtRef.current = 0;
     setActiveSceneAudioId(mainMenuMusicAssetIdRef.current);
     setSceneRunId((r) => r + 1);
   }, [isOpen, exitFullscreen]);
 
-  // Sequence 1 & 2: Mandatory TaleBound Engine Intro (<= 3.5s) -> Optional Developer Photo/GIF Intro -> Main Menu
   useEffect(() => {
     if (!isOpen) return;
 
@@ -258,7 +421,6 @@ export function GamePlayerModal({
     }
   }, [isOpen, screen, devIntroUrl, devIntroDurationMs]);
 
-  // Manage seamless audio transitions across menu and scenes
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !isOpen) return;
@@ -294,7 +456,6 @@ export function GamePlayerModal({
     }
   }, [desiredAudioAssetId, desiredAudioUrl, audioUnlocked, isMuted, volumePct, isOpen, t]);
 
-  // Run character A->B animation loop whenever a scene enters
   const maxDurationMs =
     activeScene && activeScene.characters.length > 0
       ? Math.max(...activeScene.characters.map((c) => c.durationMs))
@@ -364,6 +525,7 @@ export function GamePlayerModal({
 
   const showDialogueBox = screen !== 'playing' || elapsedMs >= maxBeforeDialogueMs;
   const effectiveTypewriter = resolveSceneTypewriter(theme, activeScene);
+  const resolvedSpeedMs = resolveTextSpeedMs(textSpeedPreset, effectiveTypewriter.speedMs);
   const resolvedText = useMemo(
     () => resolveSceneText(activeScene, activePlayerLang, project.gameLanguage),
     [activeScene, activePlayerLang, project.gameLanguage],
@@ -379,24 +541,67 @@ export function GamePlayerModal({
     text: fullSceneDialogue,
     enabled: isOpen && screen === 'playing' && Boolean(activeScene),
     active: showDialogueBox,
-    speedMs: effectiveTypewriter.speedMs,
+    speedMs: resolvedSpeedMs,
     soundId: effectiveTypewriter.sound,
     muted: isMuted,
     volume: volumePct / 100,
     runKey: `${sceneIndex}-${sceneRunId}-${activePlayerLang}`,
   });
 
+  const prevTypingRef = useRef(false);
+  useEffect(() => {
+    if (forceCompleteAfterLoadRef.current && screen === 'playing' && showDialogueBox && isTyping) {
+      forceCompleteAfterLoadRef.current = false;
+      completeNow();
+    }
+    if (prevTypingRef.current && !isTyping && screen === 'playing' && showDialogueBox) {
+      lastCompletedAtRef.current = Date.now();
+    }
+    prevTypingRef.current = isTyping;
+  }, [isTyping, screen, showDialogueBox, completeNow]);
+
   const activeChoices = useMemo(
     () =>
-      (activeScene?.choices ?? []).filter(
-        (c) => c.label.trim().length > 0 || Boolean(c.targetSceneId),
+      filterPlayableChoices(
+        activeScene?.choices,
+        activePlayerLang,
+        project.gameLanguage,
+        variables,
       ),
-    [activeScene],
+    [activeScene?.choices, activePlayerLang, project.gameLanguage, variables],
   );
   const hasChoices = activeChoices.length > 0;
   const linearNextResult = useMemo(
     () => resolveNextSceneIndex(scenes, sceneIndex),
     [scenes, sceneIndex],
+  );
+
+  const markSceneRead = useCallback(
+    (sceneId: string | undefined) => {
+      if (!sceneId) return;
+      setReadScenes((prev) => {
+        if (prev[sceneId]) return prev;
+        const next = {...prev, [sceneId]: true as const};
+        safeWriteStorage(readStorageKey, JSON.stringify(Object.keys(next).slice(-500)));
+        return next;
+      });
+    },
+    [readStorageKey],
+  );
+
+  const makeLogEntryForScene = useCallback(
+    (targetIdx: number, runCounter: number): VnDialogueLogEntry | null => {
+      const targetScene = scenes[targetIdx];
+      if (!targetScene) return null;
+      const texts = resolveSceneText(targetScene, activePlayerLang, project.gameLanguage);
+      return {
+        id: `${targetScene.id}_${runCounter}`,
+        sceneId: targetScene.id,
+        speaker: texts.speakerName.trim(),
+        text: texts.dialogueText.trim() || '...',
+      };
+    },
+    [scenes, activePlayerLang, project.gameLanguage],
   );
 
   const handleStartGame = useCallback(() => {
@@ -406,50 +611,180 @@ export function GamePlayerModal({
       return;
     }
     const firstSceneAudio = resolveNextSceneAudio(mainMenu.musicAssetId, scenes[0]);
+    const nextRun = sceneRunId + 1;
+    const firstLog = makeLogEntryForScene(0, nextRun);
+    const initialVars = scenes[0]?.variableEffects
+      ? applyVariableEffects({}, scenes[0].variableEffects)
+      : {};
     setActiveSceneAudioId(firstSceneAudio);
     unlockAndPlayAudioIfAvailable(firstSceneAudio);
     setSceneHistory([]);
+    setVariables(initialVars);
+    setDialogueLog(firstLog ? [firstLog] : []);
+    setActiveModal(null);
+    setIsAutoPlay(false);
+    setIsSkipRead(false);
+    lastCompletedAtRef.current = 0;
     setSceneIndex(0);
-    setSceneRunId((r) => r + 1);
+    setSceneRunId(nextRun);
     setScreen('playing');
-  }, [scenes, mainMenu.musicAssetId, unlockAndPlayAudioIfAvailable, t]);
+  }, [
+    scenes,
+    mainMenu.musicAssetId,
+    sceneRunId,
+    makeLogEntryForScene,
+    unlockAndPlayAudioIfAvailable,
+    t,
+  ]);
 
   const handleNextScene = useCallback(
-    (targetSceneId?: string | null, isChoice = false) => {
+    (choice?: SceneChoice | null, resolvedChoiceLabel?: string) => {
+      const isChoice = Boolean(choice);
+      const targetSceneId = choice?.targetSceneId ?? null;
+      const currentScene = scenes[sceneIndex];
+      if (currentScene) {
+        markSceneRead(currentScene.id);
+      }
+
+      let nextVars = choice?.variableEffects
+        ? applyVariableEffects(variables, choice.variableEffects)
+        : variables;
+
+      let updatedLog = dialogueLog;
+      if (isChoice && resolvedChoiceLabel && updatedLog.length > 0) {
+        updatedLog = updatedLog.map((entry, idx) =>
+          idx === updatedLog.length - 1 ? {...entry, choiceTaken: resolvedChoiceLabel} : entry,
+        );
+      }
+
+      const snapshot: VnHistorySnapshot = {
+        sceneIndex,
+        audioAssetId: activeSceneAudioId,
+        variables: sanitizeVariablesRecord(variables),
+        dialogueLogLength: updatedLog.length,
+      };
+
       const nextIdx = resolveNextSceneIndex(scenes, sceneIndex, targetSceneId, {isChoice});
       if (nextIdx === 'ended') {
+        setVariables(nextVars);
+        setDialogueLog(updatedLog);
+        setIsAutoPlay(false);
+        setIsSkipRead(false);
+        setActiveModal(null);
+        lastCompletedAtRef.current = 0;
         setScreen('ended');
-      } else {
-        const nextAudio = resolveNextSceneAudio(activeSceneAudioId, scenes[nextIdx]);
-        setSceneHistory((prev) => [
-          ...prev,
-          {sceneIndex, audioAssetId: activeSceneAudioId},
-        ]);
-        setActiveSceneAudioId(nextAudio);
-        setSceneIndex(nextIdx);
-        setSceneRunId((r) => r + 1);
+        return;
+      }
+
+      const nextScene = scenes[nextIdx];
+      if (nextScene?.variableEffects) {
+        nextVars = applyVariableEffects(nextVars, nextScene.variableEffects);
+      }
+
+      const nextRun = sceneRunId + 1;
+      const nextLogEntry = makeLogEntryForScene(nextIdx, nextRun);
+      const nextLog = nextLogEntry ? appendDialogueLog(updatedLog, nextLogEntry) : updatedLog;
+      const nextAudio = resolveNextSceneAudio(activeSceneAudioId, scenes[nextIdx]);
+      const nextHistory = [...sceneHistory, snapshot];
+
+      setSceneHistory(nextHistory);
+      setVariables(nextVars);
+      setDialogueLog(nextLog);
+      setActiveSceneAudioId(nextAudio);
+      lastCompletedAtRef.current = 0;
+      setSceneIndex(nextIdx);
+      setSceneRunId(nextRun);
+
+      // Dedicated Auto-Save (slot 0) — never overwrites manual slots 1..6
+      if (mainMenu.autoSaveEnabled !== false && nextScene) {
+        const nextTexts = resolveSceneText(nextScene, activePlayerLang, project.gameLanguage);
+        const charNames = (nextScene.characters || [])
+          .map((c) => c.name?.trim())
+          .filter(Boolean)
+          .join(', ');
+        const autoData: VnSaveSlotData = {
+          slot: VN_AUTO_SAVE_SLOT,
+          sceneId: nextScene.id,
+          sceneIndex: nextIdx,
+          activeAudioId: nextAudio,
+          history: nextHistory.slice(-100).map((h) => ({...h})),
+          dialogueLog: nextLog.map((d) => ({...d})),
+          variables: sanitizeVariablesRecord(nextVars),
+          excerpt: (nextTexts.dialogueText || '').trim().slice(0, 96),
+          speaker: (nextTexts.speakerName || '').trim(),
+          savedAt: Date.now(),
+          gameId: effectiveGameId,
+          gameName: mainMenu.gameTitle,
+          gameVersion: VN_GAME_VERSION_DEFAULT,
+          characterSummary: charNames || undefined,
+          dialogueCompleted: true,
+          autoSave: true,
+        };
+        setSaveSlots((prev) => {
+          const updated = {...prev, [VN_AUTO_SAVE_SLOT]: autoData};
+          const jsonStr = JSON.stringify(updated);
+          safeWriteStorage(saveStorageKey, jsonStr);
+          void mirrorSavesToIndexedDb(gameKey, jsonStr);
+          return updated;
+        });
       }
     },
-    [sceneIndex, scenes, activeSceneAudioId],
+    [
+      scenes,
+      sceneIndex,
+      markSceneRead,
+      variables,
+      dialogueLog,
+      activeSceneAudioId,
+      sceneHistory,
+      sceneRunId,
+      makeLogEntryForScene,
+      mainMenu.autoSaveEnabled,
+      mainMenu.gameTitle,
+      activePlayerLang,
+      project.gameLanguage,
+      effectiveGameId,
+      gameKey,
+      saveStorageKey,
+    ],
   );
 
-  const handleAdvanceOrComplete = useCallback(() => {
-    unlockTypewriterAudio();
-    if (!showDialogueBox) return;
-    if (isTyping) {
-      completeNow();
-      return;
-    }
-    if (hasChoices) return;
-    handleNextScene();
-  }, [showDialogueBox, isTyping, completeNow, hasChoices, handleNextScene]);
+  const handleAdvanceOrComplete = useCallback(
+    (eventDetail?: number) => {
+      if (activeModal) return;
+      unlockTypewriterAudio();
+      const decision = evaluateAdvanceInput({
+        isDialogueVisible: showDialogueBox,
+        isTyping,
+        hasChoices,
+        nowMs: Date.now(),
+        lastCompletedAtMs: lastCompletedAtRef.current,
+        eventDetail,
+      });
+      if (decision === 'complete') {
+        completeNow();
+        lastCompletedAtRef.current = Date.now();
+      } else if (decision === 'advance') {
+        handleNextScene();
+      }
+    },
+    [activeModal, showDialogueBox, isTyping, hasChoices, completeNow, handleNextScene],
+  );
 
   const handlePrevScene = useCallback(() => {
     unlockTypewriterAudio();
+    if (sceneHistory.length === 0 && sceneIndex <= 0) return;
+
+    setIsAutoPlay(false);
+    setIsSkipRead(false);
+    lastCompletedAtRef.current = 0;
+
     if (sceneHistory.length > 0) {
       const prevEntry = sceneHistory[sceneHistory.length - 1];
       setSceneHistory((prev) => prev.slice(0, -1));
       setActiveSceneAudioId(prevEntry.audioAssetId);
+      setVariables(sanitizeVariablesRecord(prevEntry.variables));
+      setDialogueLog((prev) => prev.slice(0, Math.max(0, prevEntry.dialogueLogLength)));
       setSceneIndex(prevEntry.sceneIndex);
       setSceneRunId((r) => r + 1);
     } else if (sceneIndex > 0) {
@@ -457,18 +792,314 @@ export function GamePlayerModal({
       setActiveSceneAudioId(resolveEffectiveAudioForScene(project, targetIdx));
       setSceneIndex(targetIdx);
       setSceneRunId((r) => r + 1);
-    } else {
-      setActiveSceneAudioId(mainMenu.musicAssetId);
-      setScreen('menu');
     }
-  }, [sceneHistory, sceneIndex, project, mainMenu.musicAssetId]);
+  }, [sceneHistory, sceneIndex, project]);
 
   const handleReturnToMenu = useCallback(() => {
+    setActiveModal(null);
+    setIsAutoPlay(false);
+    setIsSkipRead(false);
+    lastCompletedAtRef.current = 0;
     setScreen('menu');
     setSceneIndex(0);
     setSceneHistory([]);
+    setVariables({});
+    setDialogueLog([]);
     setActiveSceneAudioId(mainMenu.musicAssetId);
   }, [mainMenu.musicAssetId]);
+
+  const persistSaveSlots = useCallback(
+    (nextSlots: Record<number, VnSaveSlotData>) => {
+      setSaveSlots(nextSlots);
+      const serialized = JSON.stringify(nextSlots);
+      safeWriteStorage(saveStorageKey, serialized);
+      void mirrorSavesToIndexedDb(gameKey, serialized);
+    },
+    [saveStorageKey, gameKey],
+  );
+
+  const handleSaveToSlot = useCallback(
+    (slot: number, saveName?: string) => {
+      if (screen !== 'playing' || !activeScene) return;
+      const texts = resolveSceneText(activeScene, activePlayerLang, project.gameLanguage);
+      const charNames = (activeScene.characters || [])
+        .map((c) => c.name?.trim())
+        .filter(Boolean)
+        .join(', ');
+      const nextSlots: Record<number, VnSaveSlotData> = {
+        ...saveSlots,
+        [slot]: {
+          slot,
+          sceneId: activeScene.id,
+          sceneIndex,
+          activeAudioId: activeSceneAudioId,
+          history: sceneHistory.map((h) => ({...h})),
+          dialogueLog: dialogueLog.map((d) => ({...d})),
+          variables: sanitizeVariablesRecord(variables),
+          excerpt: (texts.dialogueText || '').trim().slice(0, 96),
+          speaker: (texts.speakerName || '').trim(),
+          savedAt: Date.now(),
+          gameId: effectiveGameId,
+          gameName: mainMenu.gameTitle,
+          gameVersion: VN_GAME_VERSION_DEFAULT,
+          saveName: saveName?.trim() || undefined,
+          characterSummary: charNames || undefined,
+          dialogueCompleted: !isTyping,
+          autoSave: false,
+        },
+      };
+      persistSaveSlots(nextSlots);
+      showToast(t('player.saveSuccess', {slot}));
+    },
+    [
+      screen,
+      activeScene,
+      activePlayerLang,
+      project.gameLanguage,
+      effectiveGameId,
+      mainMenu.gameTitle,
+      saveSlots,
+      sceneIndex,
+      activeSceneAudioId,
+      sceneHistory,
+      dialogueLog,
+      variables,
+      isTyping,
+      persistSaveSlots,
+      showToast,
+      t,
+    ],
+  );
+
+  const applyLoadedSlotData = useCallback(
+    (slotData: VnSaveSlotData, toastText: string) => {
+      let targetIdx = scenes.findIndex((s) => s.id === slotData.sceneId);
+      if (targetIdx < 0) {
+        targetIdx = Math.max(0, Math.min(scenes.length - 1, slotData.sceneIndex));
+      }
+      if (scenes.length === 0) return;
+
+      const nextAudio =
+        slotData.activeAudioId || resolveEffectiveAudioForScene(project, targetIdx);
+      setActiveSceneAudioId(nextAudio);
+      unlockAndPlayAudioIfAvailable(nextAudio);
+      setSceneHistory(slotData.history.map((h) => ({...h})));
+      setVariables(sanitizeVariablesRecord(slotData.variables));
+      setDialogueLog(slotData.dialogueLog.map((d) => ({...d})));
+      setIsAutoPlay(false);
+      setIsSkipRead(false);
+      setActiveModal(null);
+      setImportError(null);
+      setPendingImportSave(null);
+      lastCompletedAtRef.current = 0;
+      forceCompleteAfterLoadRef.current = slotData.dialogueCompleted !== false;
+      setSceneIndex(targetIdx);
+      setSceneRunId((r) => r + 1);
+      setScreen('playing');
+      showToast(toastText);
+    },
+    [scenes, project, unlockAndPlayAudioIfAvailable, showToast],
+  );
+
+  const handleLoadFromSlot = useCallback(
+    (slot: number) => {
+      const slotData = saveSlots[slot];
+      if (!slotData) return;
+      applyLoadedSlotData(
+        slotData,
+        slot === VN_AUTO_SAVE_SLOT
+          ? t('player.autoSaveLabel')
+          : t('player.loadSuccess', {slot}),
+      );
+    },
+    [saveSlots, applyLoadedSlotData, t],
+  );
+
+  const handleContinueGame = useCallback(() => {
+    const latest = getLatestSaveSlot(saveSlots);
+    if (!latest) return;
+    applyLoadedSlotData(
+      latest,
+      latest.slot === VN_AUTO_SAVE_SLOT
+        ? t('player.autoSaveLabel')
+        : t('player.loadSuccess', {slot: latest.slot}),
+    );
+  }, [saveSlots, applyLoadedSlotData, t]);
+
+  const handleDeleteSaveSlot = useCallback(
+    (slot: number) => {
+      const nextSlots = {...saveSlots};
+      delete nextSlots[slot];
+      persistSaveSlots(nextSlots);
+    },
+    [saveSlots, persistSaveSlots],
+  );
+
+  const handleExportSaveSlot = useCallback(
+    (slot: number) => {
+      const slotData = saveSlots[slot];
+      if (!slotData) return;
+      const env = buildSaveFileEnvelope(
+        slotData,
+        effectiveGameId,
+        mainMenu.gameTitle,
+        VN_GAME_VERSION_DEFAULT,
+      );
+      const blob = new Blob([JSON.stringify(env, null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = buildSaveFileName(mainMenu.gameTitle, slot);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    [saveSlots, effectiveGameId, mainMenu.gameTitle],
+  );
+
+  const handleConfirmImportOverwrite = useCallback(
+    (targetSlot: number) => {
+      if (!pendingImportSave) return;
+      const importedData: VnSaveSlotData = {
+        ...pendingImportSave,
+        slot: targetSlot,
+        autoSave: false,
+        gameId: effectiveGameId,
+      };
+      persistSaveSlots({
+        ...saveSlots,
+        [targetSlot]: importedData,
+      });
+      setPendingImportSave(null);
+      applyLoadedSlotData(importedData, t('player.importSuccess', {slot: targetSlot}));
+    },
+    [pendingImportSave, effectiveGameId, saveSlots, persistSaveSlots, applyLoadedSlotData, t],
+  );
+
+  const handleCancelImportOverwrite = useCallback(() => {
+    setPendingImportSave(null);
+  }, []);
+
+  const handleImportSaveFile = useCallback(
+    async (file: File) => {
+      setImportError(null);
+      setPendingImportSave(null);
+      if (file.size > VN_MAX_SAVE_FILE_BYTES) {
+        setImportError(t('player.importErrorTooLarge'));
+        return;
+      }
+      try {
+        const text = await file.text();
+        const res = validateAndParseSaveFile(
+          text,
+          effectiveGameId,
+          scenes,
+        );
+        if (!res.ok) {
+          if (res.errorCode === 'wrong-game') setImportError(t('player.importErrorWrongGame'));
+          else if (res.errorCode === 'unsupported-version')
+            setImportError(t('player.importErrorVersion'));
+          else if (res.errorCode === 'too-large') setImportError(t('player.importErrorTooLarge'));
+          else if (res.errorCode === 'invalid-scene')
+            setImportError(t('player.importErrorScene'));
+          else setImportError(t('player.importErrorInvalid'));
+          return;
+        }
+        const freeSlot = findAvailableImportSlot(saveSlots, res.slotData.slot);
+        if (freeSlot === null) {
+          setPendingImportSave(res.slotData);
+          return;
+        }
+        const importedData: VnSaveSlotData = {
+          ...res.slotData,
+          slot: freeSlot,
+          autoSave: false,
+          gameId: effectiveGameId,
+        };
+        persistSaveSlots({
+          ...saveSlots,
+          [freeSlot]: importedData,
+        });
+        applyLoadedSlotData(importedData, t('player.importSuccess', {slot: freeSlot}));
+      } catch {
+        setImportError(t('player.importErrorInvalid'));
+      }
+    },
+    [effectiveGameId, scenes, saveSlots, persistSaveSlots, applyLoadedSlotData, t],
+  );
+
+  const handleSelectTextSpeedPreset = useCallback(
+    (preset: VnTextSpeedPreset) => {
+      setTextSpeedPreset(preset);
+      safeWriteStorage(prefsStorageKey, JSON.stringify({textSpeedPreset: preset}));
+    },
+    [prefsStorageKey],
+  );
+
+  // Auto-Play and Skip-Read timer
+  useEffect(() => {
+    if (
+      !isOpen ||
+      screen !== 'playing' ||
+      activeModal !== null ||
+      !showDialogueBox ||
+      isTyping ||
+      hasChoices ||
+      !activeScene
+    ) {
+      return;
+    }
+
+    if (isSkipRead && readScenes[activeScene.id]) {
+      const timer = window.setTimeout(() => {
+        handleNextScene();
+      }, 110);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (isAutoPlay) {
+      const timer = window.setTimeout(() => {
+        handleNextScene();
+      }, 1650);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    isOpen,
+    screen,
+    activeModal,
+    showDialogueBox,
+    isTyping,
+    hasChoices,
+    activeScene,
+    isSkipRead,
+    isAutoPlay,
+    readScenes,
+    handleNextScene,
+  ]);
+
+  const handleToggleAutoPlay = useCallback(() => {
+    unlockTypewriterAudio();
+    setIsAutoPlay((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsSkipRead(false);
+        if (isTyping) completeNow();
+      }
+      return next;
+    });
+  }, [isTyping, completeNow]);
+
+  const handleToggleSkipRead = useCallback(() => {
+    unlockTypewriterAudio();
+    setIsSkipRead((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsAutoPlay(false);
+      }
+      return next;
+    });
+  }, []);
 
   const handleToggleMute = () => {
     unlockTypewriterAudio();
@@ -537,7 +1168,6 @@ export function GamePlayerModal({
     }
   }, [isOpen, screen, devIntroUrl]);
 
-  // Keyboard navigation inside player
   useEffect(() => {
     if (!isOpen) return;
 
@@ -550,8 +1180,20 @@ export function GamePlayerModal({
           skipCurrentIntro();
           return;
         }
+        if (activeModal) {
+          e.preventDefault();
+          setActiveModal(null);
+          return;
+        }
         const doc = document as Document & {webkitFullscreenElement?: Element | null};
         if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+          return;
+        }
+        if (screen === 'playing') {
+          e.preventDefault();
+          setIsAutoPlay(false);
+          setIsSkipRead(false);
+          setActiveModal('menu');
           return;
         }
         e.preventDefault();
@@ -559,26 +1201,82 @@ export function GamePlayerModal({
         return;
       }
 
-      if (screen === 'playing') {
-        if (e.key === 'Enter' || e.key === ' ') {
-          if (isInteractiveKeyboardTarget(e.target)) return;
+      if (screen !== 'playing') return;
+
+      if ((e.key === 'm' || e.key === 'M') && !isInteractiveKeyboardTarget(e.target)) {
+        e.preventDefault();
+        setIsAutoPlay(false);
+        setIsSkipRead(false);
+        setActiveModal((prev) => (prev === 'menu' ? null : 'menu'));
+        return;
+      }
+      if ((e.key === 'h' || e.key === 'H') && !isInteractiveKeyboardTarget(e.target)) {
+        e.preventDefault();
+        setIsAutoPlay(false);
+        setIsSkipRead(false);
+        setActiveModal((prev) => (prev === 'history' ? null : 'history'));
+        return;
+      }
+
+      if (activeModal) return;
+
+      if ((e.key === 'a' || e.key === 'A') && !isInteractiveKeyboardTarget(e.target)) {
+        e.preventDefault();
+        handleToggleAutoPlay();
+        return;
+      }
+
+      if (e.key >= '1' && e.key <= '9' && showDialogueBox && !isTyping && hasChoices) {
+        if (isInteractiveKeyboardTarget(e.target)) return;
+        const idx = Number(e.key) - 1;
+        const chosen = activeChoices[idx];
+        if (chosen) {
           e.preventDefault();
-          handleAdvanceOrComplete();
-        } else if (e.key === 'ArrowRight') {
-          if (isArrowNavigationBlockedTarget(e.target)) return;
-          e.preventDefault();
-          handleAdvanceOrComplete();
-        } else if (e.key === 'ArrowLeft') {
-          if (isArrowNavigationBlockedTarget(e.target)) return;
-          e.preventDefault();
-          handlePrevScene();
+          const label = (
+            chosen.translations?.[activePlayerLang]?.trim() ||
+            chosen.label.trim()
+          );
+          if (label) {
+            unlockTypewriterAudio();
+            handleNextScene(chosen, label);
+          }
         }
+        return;
+      }
+
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (isInteractiveKeyboardTarget(e.target)) return;
+        e.preventDefault();
+        handleAdvanceOrComplete(1);
+      } else if (e.key === 'ArrowRight') {
+        if (isArrowNavigationBlockedTarget(e.target)) return;
+        e.preventDefault();
+        handleAdvanceOrComplete(1);
+      } else if (e.key === 'ArrowLeft') {
+        if (isArrowNavigationBlockedTarget(e.target)) return;
+        e.preventDefault();
+        handlePrevScene();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, screen, skipCurrentIntro, handleAdvanceOrComplete, handlePrevScene, onClose]);
+  }, [
+    isOpen,
+    screen,
+    activeModal,
+    skipCurrentIntro,
+    onClose,
+    handleToggleAutoPlay,
+    showDialogueBox,
+    isTyping,
+    hasChoices,
+    activeChoices,
+    activePlayerLang,
+    handleNextScene,
+    handleAdvanceOrComplete,
+    handlePrevScene,
+  ]);
 
   const menuBgMeta = mainMenu.backgroundAssetId
     ? assetMetas.find((m) => m.assetId === mainMenu.backgroundAssetId)
@@ -649,6 +1347,11 @@ export function GamePlayerModal({
   ].filter((row) => row.text.length > 0);
   const creditsExtra = resolvedMenu.creditsExtraText.trim();
   const hasCreditsContent = creditRows.length > 0 || creditsExtra.length > 0;
+  const canGoBack = sceneHistory.length > 0 || sceneIndex > 0;
+  const hasSavedGames = getLatestSaveSlot(saveSlots) !== null;
+  const galleryItems = assetMetas
+    .filter((m) => m.kind === 'image' && assetUrls[m.assetId])
+    .map((m) => ({id: m.assetId, label: m.fileName, url: assetUrls[m.assetId]}));
 
   return (
     <div
@@ -665,8 +1368,7 @@ export function GamePlayerModal({
         screen={screen}
         settingsButtonLabel={resolvedMenu.settingsButtonText.trim()}
         creditsTitleLabel={resolvedMenu.creditsTitle.trim()}
-        sceneIndex={sceneIndex}
-        totalScenes={scenes.length}
+        activeSpeaker={screen === 'playing' ? resolvedSpeaker : undefined}
         resSpec={resSpec}
         allGameLanguages={allGameLanguages}
         activePlayerLang={activePlayerLang}
@@ -675,6 +1377,11 @@ export function GamePlayerModal({
         onToggleFullscreen={toggleFullscreen}
         isMuted={isMuted}
         onToggleMute={handleToggleMute}
+        onOpenSystemMenu={() => {
+          setIsAutoPlay(false);
+          setIsSkipRead(false);
+          setActiveModal((prev) => (prev === 'menu' ? null : 'menu'));
+        }}
         onReturnToMenu={handleReturnToMenu}
         onClose={onClose}
       />
@@ -709,6 +1416,7 @@ export function GamePlayerModal({
                 unit={unit}
                 resolvedMenu={resolvedMenu}
                 processedMenuBgUrl={processedMenuBgUrl}
+                logoUrl={mainMenu.logoAssetId ? assetUrls[mainMenu.logoAssetId] : undefined}
                 isMenuBgCrisp={isMenuBgCrisp}
                 allGameLanguages={allGameLanguages}
                 activePlayerLang={activePlayerLang}
@@ -719,9 +1427,17 @@ export function GamePlayerModal({
                 isAudioPlaying={isAudioPlaying}
                 isMuted={isMuted}
                 audioHint={audioHint}
+                hasSavedGames={hasSavedGames}
                 onStartGame={handleStartGame}
+                onContinueGame={handleContinueGame}
+                onOpenLoadModal={() => {
+                  setImportError(null);
+                  setActiveModal('load');
+                }}
+                onOpenGallery={() => setActiveModal('gallery')}
                 onOpenSettings={() => setScreen('settings')}
                 onOpenCredits={() => setScreen('credits')}
+                onExitGame={onClose}
                 onUnlockMenuMusic={unlockAndPlayAudioIfAvailable}
               />
             )}
@@ -761,9 +1477,7 @@ export function GamePlayerModal({
             {screen === 'playing' && activeScene && (
               <PlayerSceneView
                 activeScene={activeScene}
-                sceneIndex={sceneIndex}
-                totalScenes={scenes.length}
-                sceneHistoryLength={sceneHistory.length}
+                canGoBack={canGoBack}
                 theme={theme}
                 metrics={metrics}
                 unit={unit}
@@ -780,6 +1494,8 @@ export function GamePlayerModal({
                 activeChoices={activeChoices}
                 hasChoices={hasChoices}
                 linearNextResult={linearNextResult}
+                isAutoPlay={isAutoPlay}
+                isSkipRead={isSkipRead}
                 allGameLanguages={allGameLanguages}
                 activePlayerLang={activePlayerLang}
                 primaryGameLanguage={project.gameLanguage}
@@ -789,9 +1505,61 @@ export function GamePlayerModal({
                 onSelectLanguage={setActivePlayerLang}
                 onAdvanceOrComplete={handleAdvanceOrComplete}
                 onPrevScene={handlePrevScene}
-                onChooseOption={(targetSceneId) => handleNextScene(targetSceneId, true)}
+                onChooseOption={(choice, label) => handleNextScene(choice, label)}
+                onOpenHistory={() => {
+                  setIsAutoPlay(false);
+                  setIsSkipRead(false);
+                  setActiveModal('history');
+                }}
+                onToggleAutoPlay={handleToggleAutoPlay}
+                onToggleSkipRead={handleToggleSkipRead}
+                onOpenSystemMenu={() => {
+                  setIsAutoPlay(false);
+                  setIsSkipRead(false);
+                  setActiveModal('menu');
+                }}
               />
             )}
+
+            <PlayerVnModals
+              activeModal={activeModal}
+              screen={screen}
+              theme={theme}
+              unit={unit}
+              dialogueBackground={dialogueBackground}
+              activePlayerLang={activePlayerLang}
+              toastMessage={toastMessage}
+              dialogueLog={dialogueLog}
+              saveSlots={saveSlots}
+              galleryItems={galleryItems}
+              importError={importError}
+              pendingImportSave={pendingImportSave}
+              textSpeedPreset={textSpeedPreset}
+              isMuted={isMuted}
+              volumePct={volumePct}
+              onCloseModal={() => {
+                setImportError(null);
+                setPendingImportSave(null);
+                setActiveModal(null);
+              }}
+              onOpenModal={(nextModal) => {
+                setImportError(null);
+                setPendingImportSave(null);
+                setActiveModal(nextModal);
+              }}
+              onRestartGame={handleStartGame}
+              onReturnToMenu={handleReturnToMenu}
+              onSaveToSlot={handleSaveToSlot}
+              onLoadFromSlot={handleLoadFromSlot}
+              onDeleteSaveSlot={handleDeleteSaveSlot}
+              onExportSaveSlot={handleExportSaveSlot}
+              onImportSaveFile={handleImportSaveFile}
+              onConfirmImportOverwrite={handleConfirmImportOverwrite}
+              onCancelImportOverwrite={handleCancelImportOverwrite}
+              onSelectTextSpeedPreset={handleSelectTextSpeedPreset}
+              onToggleMute={handleToggleMute}
+              onChangeVolume={handleChangeVolume}
+            />
           </div>
         </ScaledStageFrame>
       </div>

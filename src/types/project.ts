@@ -22,7 +22,7 @@ export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 export type AssetKind = 'image' | 'audio';
 
-export type ExportPackageMode = 'single-html' | 'zip-package';
+export type ExportPackageMode = 'single-html' | 'zip-package' | 'pwa-package';
 
 export type GameResolutionId =
   | '1280x720'
@@ -187,11 +187,77 @@ export interface MenuTranslation {
   creditsExtraText?: string;
 }
 
+export type MenuAnchor =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'middle-left'
+  | 'center'
+  | 'middle-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right';
+
+export type MenuCoordUnit = 'percent' | 'px' | 'center';
+
+export type MenuElementKind =
+  | 'logo'
+  | 'title'
+  | 'subtitle'
+  | 'play'
+  | 'continue'
+  | 'new-game'
+  | 'load'
+  | 'save'
+  | 'settings'
+  | 'gallery'
+  | 'about'
+  | 'quit'
+  | 'custom';
+
+export type MenuElementAction =
+  | 'play'
+  | 'continue'
+  | 'new-game'
+  | 'load'
+  | 'settings'
+  | 'gallery'
+  | 'about'
+  | 'quit'
+  | 'none';
+
+export interface MenuElementLayout {
+  id: string;
+  kind: MenuElementKind;
+  label: string;
+  anchor: MenuAnchor;
+  unit: MenuCoordUnit;
+  x: number;
+  y: number;
+  z: number;
+  widthPct: number;
+  heightPct: number;
+  visible: boolean;
+  locked: boolean;
+  action?: MenuElementAction;
+}
+
+export interface MainMenuLayoutConfig {
+  enabled: boolean;
+  snapToGrid: boolean;
+  gridSizePx: number;
+  showGrid: boolean;
+  showRulers: boolean;
+  showGuides: boolean;
+  elements: MenuElementLayout[];
+}
+
 export interface MainMenuSettings {
   gameTitle: string;
   gameSubtitle: string;
   backgroundAssetId: string | null;
   backgroundEffect?: VisualEffectConfig;
+  logoAssetId?: string | null;
   introAssetId: string | null;
   introDurationSec: number;
   musicAssetId: string | null;
@@ -210,6 +276,18 @@ export interface MainMenuSettings {
   settingsButtonText: string;
   showCreditsButton: boolean;
   creditsButtonText: string;
+  showContinueButton?: boolean;
+  continueButtonText?: string;
+  showNewGameButton?: boolean;
+  newGameButtonText?: string;
+  showLoadButton?: boolean;
+  loadButtonText?: string;
+  showGalleryButton?: boolean;
+  galleryButtonText?: string;
+  showExitButton?: boolean;
+  exitButtonText?: string;
+  autoSaveEnabled?: boolean;
+  menuLayout?: MainMenuLayoutConfig;
   creditsTitle: string;
   creditsAuthorLabel: string;
   creditsAuthorText: string;
@@ -227,11 +305,31 @@ export type CharacterTimingMode = 'with-scene' | 'before-dialogue';
 
 export type CharacterFlipMode = 'auto' | 'normal' | 'flipped';
 
+export type SceneConditionOperator = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'truthy';
+
+export type StoryVariableValue = string | number | boolean;
+
+export interface SceneVariableCondition {
+  variable: string;
+  operator: SceneConditionOperator;
+  value?: StoryVariableValue;
+}
+
+export type SceneVariableEffectOp = 'set' | 'add' | 'toggle' | 'clear';
+
+export interface SceneVariableEffect {
+  variable: string;
+  op: SceneVariableEffectOp;
+  value?: StoryVariableValue;
+}
+
 export interface SceneChoice {
   id: string;
   label: string;
   targetSceneId: string | null;
   translations?: Record<string, string>;
+  condition?: SceneVariableCondition;
+  variableEffects?: SceneVariableEffect[];
 }
 
 export interface StageLocation {
@@ -276,6 +374,7 @@ export interface SceneItem {
   parentId?: string | null;
   nextSceneId?: string | null;
   choices?: SceneChoice[];
+  variableEffects?: SceneVariableEffect[];
   nodePosition?: {x: number; y: number};
   characters: SceneCharacter[];
 }
@@ -327,10 +426,60 @@ export interface MediaProcessingSettings {
   maxDimensionPx: number;
 }
 
+export type AppDisplayMode = 'standalone' | 'fullscreen' | 'minimal-ui' | 'browser';
+
+export type AppOrientationMode = 'any' | 'landscape' | 'portrait';
+
+export type PwaExportProfile = 'standalone' | 'offline-ready' | 'zip-package';
+
+export interface PwaExportConfig {
+  profile: PwaExportProfile;
+  displayMode: AppDisplayMode;
+  orientation: AppOrientationMode;
+  cacheVersion: string;
+  includeOfflinePage: boolean;
+  enableInstallPrompt: boolean;
+  maxCacheMb: number;
+  offlineStrictFonts: boolean;
+}
+
+export type AppIconSlotId =
+  | 'favicon'
+  | 'favicon16'
+  | 'favicon32'
+  | 'favicon48'
+  | 'appleTouchIcon'
+  | 'icon192'
+  | 'icon512'
+  | 'maskableIcon'
+  | 'splashImage';
+
+export type AppIdentityIcons = Record<AppIconSlotId, string | null>;
+
+export interface AppIdentityMetadata {
+  appName: string;
+  shortName: string;
+  description: string;
+  author: string;
+  themeColor: string;
+  backgroundColor: string;
+  displayMode: AppDisplayMode;
+  orientation: AppOrientationMode;
+  startUrlHint: string;
+  scopeHint: string;
+  /** Preserved master source artwork asset ID (never overwritten by crop/resize). */
+  originalSourceAssetId: string | null;
+  /** Slot-to-assetId mapping pointing to deduplicated IndexedDB image records. */
+  icons: AppIdentityIcons;
+  /** Optional lineage map recording which source asset a derived icon was generated from. */
+  derivedFrom?: Partial<Record<AppIconSlotId, string>>;
+}
+
 export interface TaleboundProject {
   schemaVersion: number;
   revision?: number;
   projectId: string;
+  storyUid?: string;
   uiLanguage: UiLanguageCode;
   uiTheme: UiThemeId;
   gameLanguage: LanguageCode;
@@ -349,6 +498,8 @@ export interface TaleboundProject {
   locations?: StageLocation[];
   preferredExportMode?: ExportPackageMode;
   aboutProfile?: AboutContactProfile;
+  appIdentity?: AppIdentityMetadata;
+  pwaConfig?: PwaExportConfig;
   stage2Prepared: boolean;
   stage3Prepared: boolean;
   createdAt: number;

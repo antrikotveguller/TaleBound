@@ -5,6 +5,7 @@ import {
   AlignRight,
   Award,
   Image as ImageIcon,
+  LayoutGrid,
   Monitor,
   Music,
   RotateCcw,
@@ -51,6 +52,7 @@ import {
 } from '../../utils/introSequence';
 import {DitherLabPanel, EffectCompareState} from '../DitherLabPanel';
 import {GameLanguageSelector} from '../GameLanguageSelector';
+import {MainMenuLayoutEditor} from './MainMenuLayoutEditor';
 import {getLanguageDirection} from '../../data/turkicLanguages';
 
 interface StepMainMenuEditorProps {
@@ -172,6 +174,7 @@ export function StepMainMenuEditor({
   const [isBgDropOver, setIsBgDropOver] = useState(false);
   const [isIntroDropOver, setIsIntroDropOver] = useState(false);
   const [isMusicDropOver, setIsMusicDropOver] = useState(false);
+  const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
 
   const activeBgMeta = assetMetas.find((m) => m.assetId === mainMenu.backgroundAssetId);
   const activeIntroMeta = assetMetas.find((m) => m.assetId === mainMenu.introAssetId);
@@ -724,6 +727,130 @@ export function StepMainMenuEditor({
               </div>
             )}
           </div>
+        </div>
+
+        {/* Coordinate Layout Editor & Extra VN Menu Options */}
+        <div className="space-y-3 rounded-xl border border-[var(--ui-accent-border)]/70 bg-[var(--ui-surface-2)] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ui-text)]">
+                <LayoutGrid className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
+                <span>{t('player.menuLayoutHeading')}</span>
+              </h3>
+              <p className="mt-0.5 text-[11px] text-[var(--ui-text-muted)]">
+                {t('player.menuLayoutDesc')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLayoutEditorOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ui-accent)] px-3 py-1.5 text-xs font-bold text-[#070A14] hover:opacity-95"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>{t('player.menuLayoutOpenBtn')}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2.5 py-2 text-[11px] font-medium">
+              <input
+                type="checkbox"
+                checked={mainMenu.menuLayout?.enabled ?? false}
+                onChange={(e) => {
+                  const current = mainMenu.menuLayout;
+                  if (current) {
+                    onUpdateMainMenu({menuLayout: {...current, enabled: e.target.checked}});
+                  } else {
+                    setLayoutEditorOpen(true);
+                  }
+                }}
+                className="accent-[var(--ui-accent)]"
+              />
+              <span>{t('player.menuLayoutEnable')}</span>
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2.5 py-2 text-[11px] font-medium">
+              <input
+                type="checkbox"
+                checked={mainMenu.autoSaveEnabled !== false}
+                onChange={(e) => onUpdateMainMenu({autoSaveEnabled: e.target.checked})}
+                className="accent-[var(--ui-accent)]"
+              />
+              <span>{t('player.autoSaveHint')}</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ui-text)]">
+              <input
+                type="checkbox"
+                checked={mainMenu.showContinueButton !== false}
+                onChange={(e) => onUpdateMainMenu({showContinueButton: e.target.checked})}
+                className="accent-[var(--ui-accent)]"
+              />
+              <span>{t('player.continueBtn')}</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ui-text)]">
+              <input
+                type="checkbox"
+                checked={Boolean(mainMenu.showNewGameButton)}
+                onChange={(e) => onUpdateMainMenu({showNewGameButton: e.target.checked})}
+                className="accent-[var(--ui-accent)]"
+              />
+              <span>{t('player.newGameBtn')}</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ui-text)]">
+              <input
+                type="checkbox"
+                checked={mainMenu.showLoadButton !== false}
+                onChange={(e) => onUpdateMainMenu({showLoadButton: e.target.checked})}
+                className="accent-[var(--ui-accent)]"
+              />
+              <span>{t('player.loadBtn')}</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ui-text)]">
+              <input
+                type="checkbox"
+                checked={Boolean(mainMenu.showGalleryButton)}
+                onChange={(e) => onUpdateMainMenu({showGalleryButton: e.target.checked})}
+                className="accent-[var(--ui-accent)]"
+              />
+              <span>{t('player.galleryBtn')}</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ui-text)]">
+              <input
+                type="checkbox"
+                checked={Boolean(mainMenu.showExitButton)}
+                onChange={(e) => onUpdateMainMenu({showExitButton: e.target.checked})}
+                className="accent-[var(--ui-accent)]"
+              />
+              <span>{t('player.exitBtn')}</span>
+            </label>
+          </div>
+
+          {poolImages.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <label
+                htmlFor="menu-logo-asset-select"
+                className="text-[11px] font-medium text-[var(--ui-text-muted)]"
+              >
+                Logo:
+              </label>
+              <select
+                id="menu-logo-asset-select"
+                value={mainMenu.logoAssetId ?? ''}
+                onChange={(e) => onUpdateMainMenu({logoAssetId: e.target.value || null})}
+                className="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2 py-1 text-[11px] text-[var(--ui-text)]"
+              >
+                <option value="">—</option>
+                {poolImages.map((img) => (
+                  <option key={img.assetId} value={img.assetId}>
+                    {img.fileName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {/* Credits Content Fields */}
@@ -1771,6 +1898,17 @@ export function StepMainMenuEditor({
           </div>
         )}
       </div>
+
+      <MainMenuLayoutEditor
+        isOpen={layoutEditorOpen}
+        onClose={() => setLayoutEditorOpen(false)}
+        mainMenu={mainMenu}
+        theme={theme}
+        resolutionId={resolution}
+        backgroundUrl={backgroundUrl}
+        logoUrl={mainMenu.logoAssetId ? assetUrls[mainMenu.logoAssetId] : undefined}
+        onUpdateMainMenu={onUpdateMainMenu}
+      />
     </section>
   );
 }

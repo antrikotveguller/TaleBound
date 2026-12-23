@@ -6,9 +6,57 @@ import {
 } from '../ditherCache';
 import {isVisualEffectActive, normalizeVisualEffect} from '../ditherCatalog';
 import {sanitizeExportZipAssetBase} from '../exportSecurity';
-import {ENGINE_INTRO_LOGO_SRC} from '../introSequence';
+import {getEngineIntroLogoCandidates} from '../introSequence';
 import {blobToDataUrl, mimeTypeToExtension} from '../mediaProcessor';
 import {getResolutionSpec} from '../resolution';
+
+const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+async function isValidPngBlob(blob: Blob | null | undefined): Promise<boolean> {
+  if (!blob || blob.size < PNG_MAGIC_BYTES.length) return false;
+  const mime = (blob.type || '').toLowerCase();
+  if (mime && !mime.startsWith('image/') && mime !== 'application/octet-stream') {
+    return false;
+  }
+  try {
+    const header = new Uint8Array(await blob.slice(0, PNG_MAGIC_BYTES.length).arrayBuffer());
+    return PNG_MAGIC_BYTES.every((byte, index) => header[index] === byte);
+  } catch {
+    return false;
+  }
+}
+
+function decodeBase64Bytes(base64: string): Uint8Array {
+  if (typeof atob === 'function') {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+  const nodeBuf = Buffer.from(base64, 'base64');
+  return new Uint8Array(nodeBuf.buffer, nodeBuf.byteOffset, nodeBuf.byteLength);
+}
+
+function pngDataUrlToBlob(dataUrl: string): Blob | null {
+  const match = /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim());
+  if (!match) return null;
+  try {
+    const bytes = decodeBase64Bytes(match[1].replace(/\s+/g, ''));
+    if (
+      bytes.length < PNG_MAGIC_BYTES.length ||
+      !PNG_MAGIC_BYTES.every((byte, index) => bytes[index] === byte)
+    ) {
+      return null;
+    }
+    const copy = new Uint8Array(bytes.length);
+    copy.set(bytes);
+    return new Blob([copy.buffer], {type: 'image/png'});
+  } catch {
+    return null;
+  }
+}
 
 export function createExportAbortError(): Error {
   if (typeof DOMException !== 'undefined') {
@@ -34,6 +82,7 @@ export function yieldToEventLoop(): Promise<void> {
 export function sanitizeZipAssetFileName(
   record: AssetRecord,
   usedAssetPaths?: Set<string>,
+  folderPrefix = 'assets',
 ): string {
   const shortHash = record.assetId.replace(/[^a-zA-Z0-9]/g, '').slice(-8) || 'medya';
   const rawName = record.fileName || (record.kind === 'image' ? 'gorsel.png' : 'ses.mp3');
@@ -46,39 +95,60 @@ export function sanitizeZipAssetFileName(
     ? mimeTypeToExtension(canonicalMime, record.kind)
     : rawExt || (record.kind === 'audio' ? '.mp3' : '.png');
 
+  const cleanPrefix = folderPrefix.replace(/^\/+|\/+$/g, '') || 'assets';
   let candidate = `${shortHash}_${base}${ext}`;
   if (usedAssetPaths) {
     let counter = 2;
-    while (usedAssetPaths.has(`assets/${candidate}`)) {
+    while (usedAssetPaths.has(`${cleanPrefix}/${candidate}`)) {
       candidate = `${shortHash}_${base}_${counter}${ext}`;
       counter += 1;
     }
-    usedAssetPaths.add(`assets/${candidate}`);
+    usedAssetPaths.add(`${cleanPrefix}/${candidate}`);
   }
   return candidate;
 }
 
 export async function fetchEngineIntroLogoBlob(): Promise<Blob | null> {
-  const candidates = new Set<string>([ENGINE_INTRO_LOGO_SRC]);
+  const candidates = new Set<string>(getEngineIntroLogoCandidates());
   if (typeof window !== 'undefined' && window.location?.href) {
-    try {
-      const cleanRel = ENGINE_INTRO_LOGO_SRC.replace(/^\/+/, '');
-      candidates.add(new URL(cleanRel, window.location.href).href);
-      candidates.add(new URL(ENGINE_INTRO_LOGO_SRC, window.location.origin).href);
-    } catch {
-      // ignore invalid URL resolution
+    for (const rawCandidate of Array.from(candidates)) {
+      try {
+        const cleanRel = rawCandidate.replace(/^\/+/, '');
+        candidates.add(new URL(cleanRel, window.location.href).href);
+        candidates.add(new URL(rawCandidate, window.location.origin).href);
+      } catch {
+        // ignore invalid URL resolution
+      }
     }
   }
 
   for (const url of candidates) {
     try {
       const res = await fetch(url);
-      if (res.ok) {
-        return await res.blob();
+      if (!res.ok) continue;
+      const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
+      if (contentType && !contentType.startsWith('image/') && contentType !== 'application/octet-stream') {
+        continue;
+      }
+      const blob = await res.blob();
+      if (await isValidPngBlob(blob)) {
+        return blob;
       }
     } catch {
       // try next candidate
     }
+  }
+
+  try {
+    const inlineMod = await import('../../assets/talebound-intro-logo.png?inline');
+    if (typeof inlineMod?.default === 'string') {
+      const bundledBlob = pngDataUrlToBlob(inlineMod.default);
+      if (bundledBlob) {
+        return bundledBlob;
+      }
+    }
+  } catch {
+    // ignore dynamic import fallback error and try canvas fallback
   }
 
   if (typeof document !== 'undefined') {
@@ -120,7 +190,7 @@ export async function fetchEngineIntroLogoBlob(): Promise<Blob | null> {
           img.onerror = () => resolve(null);
           img.src = url;
         });
-        if (blob) return blob;
+        if (await isValidPngBlob(blob)) return blob;
       } catch {
         // continue to next fallback
       }
@@ -151,12 +221,14 @@ export function collectEffectTaskAssetIds(project: TaleboundProject): Set<string
 export async function bakeProcessedVisualsForExport(params: {
   project: TaleboundProject;
   recordMap: Map<string, AssetRecord>;
-  mode: 'single-html' | 'zip-package';
+  mode: 'single-html' | 'zip-package' | 'pwa-package';
   assetsFolder?: JSZip | null;
+  assetUrlPrefix?: string;
   usedZipAssetPaths?: Set<string>;
   signal?: AbortSignal;
 }): Promise<Record<string, string>> {
-  const {project, recordMap, mode, assetsFolder, usedZipAssetPaths, signal} = params;
+  const {project, recordMap, mode, assetsFolder, assetUrlPrefix, usedZipAssetPaths, signal} = params;
+  const cleanUrlPrefix = (assetUrlPrefix || 'assets').replace(/^\/+|\/+$/g, '') || 'assets';
   const resSpec = getResolutionSpec(project.resolution);
   const processedUrls: Record<string, string> = {};
   const tasks: {
@@ -248,13 +320,13 @@ export async function bakeProcessedVisualsForExport(params: {
           } else if (assetsFolder) {
             fxCounter += 1;
             let fxFileName = `fx_${fxCounter}.png`;
-            while (usedZipAssetPaths?.has(`assets/${fxFileName}`)) {
+            while (usedZipAssetPaths?.has(`${cleanUrlPrefix}/${fxFileName}`)) {
               fxCounter += 1;
               fxFileName = `fx_${fxCounter}.png`;
             }
-            usedZipAssetPaths?.add(`assets/${fxFileName}`);
+            usedZipAssetPaths?.add(`${cleanUrlPrefix}/${fxFileName}`);
             assetsFolder.file(fxFileName, bakedBlob, {compression: 'STORE'});
-            processedUrls[cacheKey] = `assets/${fxFileName}`;
+            processedUrls[cacheKey] = `${cleanUrlPrefix}/${fxFileName}`;
           }
         }
         if (taskIdx < tasks.length - 1) {

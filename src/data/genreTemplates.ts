@@ -244,6 +244,7 @@ export function createDefaultProject(
     schemaVersion: 2,
     revision: 1,
     projectId: ACTIVE_PROJECT_ID,
+    storyUid: createLocalId('story'),
     uiLanguage,
     uiTheme,
     gameLanguage: defaultGameLang,

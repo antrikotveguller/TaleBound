@@ -3,12 +3,14 @@ import {createDefaultAboutProfile} from '../data/aboutDefaults';
 import {getInitialUiLanguage} from '../i18n/languageDetection';
 import {
   AboutContactProfile,
+  AppIdentityMetadata,
   AssetMeta,
   ExportPackageMode,
   GameResolutionId,
   MainMenuSettings,
   MenuTranslation,
   PlayerAudioSettings,
+  PwaExportConfig,
   SaveStatus,
   TaleboundProject,
   ThemeSettings,
@@ -16,6 +18,7 @@ import {
   UiThemeId,
   WizardStep,
 } from '../types/project';
+import {createDefaultAppIdentity} from '../utils/appIdentity';
 import {normalizeLangCode} from '../utils/gameLanguages';
 import {getSavedUiThemeFromStorage, saveUiThemeToStorage} from '../utils/uiThemes';
 import {useAssetUrlCache} from './project/useAssetUrlCache';
@@ -280,6 +283,48 @@ export function useTaleboundProject() {
     });
   }, []);
 
+  const updateAppIdentity = useCallback((patch: Partial<AppIdentityMetadata>) => {
+    setProject((prev) => {
+      if (!prev) return prev;
+      const base = prev.appIdentity ?? createDefaultAppIdentity(prev);
+      return {
+        ...prev,
+        appIdentity: {
+          ...base,
+          ...patch,
+          icons: patch.icons ? {...base.icons, ...patch.icons} : base.icons,
+          derivedFrom:
+            patch.derivedFrom !== undefined
+              ? patch.derivedFrom
+              : base.derivedFrom,
+        },
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
+  const resetAppIdentity = useCallback(() => {
+    setProject((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        appIdentity: createDefaultAppIdentity(prev),
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
+  const updatePwaConfig = useCallback((pwaConfig: PwaExportConfig) => {
+    setProject((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        pwaConfig: {...pwaConfig},
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
   return {
     project,
     assetMetas,
@@ -338,6 +383,9 @@ export function useTaleboundProject() {
     setPreferredExportMode,
     updateAboutProfile,
     resetAboutProfile,
+    updateAppIdentity,
+    resetAppIdentity,
+    updatePwaConfig,
     exportProjectJson: persistence.exportProjectJson,
     inspectImportFile: persistence.inspectImportFile,
     importInspectedBackup: persistence.importInspectedBackup,

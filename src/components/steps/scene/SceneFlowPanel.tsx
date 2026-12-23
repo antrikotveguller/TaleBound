@@ -28,7 +28,11 @@ interface SceneFlowPanelProps {
   onSelectScene: (sceneId: string) => void;
   onClearPointPickTarget: () => void;
   onAddScene: () => void;
-  onAddChildScene: (parentSceneId: string, choiceLabel?: string) => string | null;
+  onAddChildScene: (
+    parentSceneId: string,
+    choiceLabel?: string,
+    targetChoiceId?: string,
+  ) => string | null;
   onMoveScene: (sceneId: string, direction: 'up' | 'down') => void;
   onDuplicateScene: (sceneId: string) => void;
   onDeleteScene: (sceneId: string) => void;

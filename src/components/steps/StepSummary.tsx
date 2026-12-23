@@ -7,9 +7,11 @@ import {
   Download,
   Edit3,
   Layers,
+  Sparkles,
 } from 'lucide-react';
 import {useI18n} from '../../i18n/I18nContext';
 import {AssetMeta, TaleboundProject, WizardStep} from '../../types/project';
+import {createDefaultAppIdentity, validateAppIdentity} from '../../utils/appIdentity';
 import {formatBytesTr, formatTimestampTr} from '../../utils/formatters';
 import {getAllGameLanguages} from '../../utils/gameLanguages';
 import {DEFAULT_DIALOGUE_BORDER_STYLE} from '../../utils/dialogueBoxStyle';
@@ -26,6 +28,7 @@ interface StepSummaryProps {
   backgroundUrl?: string;
   onGoToStep: (step: WizardStep) => void;
   onJumpToStep?: (step: WizardStep, sceneId?: string) => void;
+  onOpenAppIdentity?: () => void;
   onExportJson: () => void;
 }
 
@@ -35,6 +38,7 @@ export function StepSummary({
   backgroundUrl,
   onGoToStep,
   onJumpToStep,
+  onOpenAppIdentity,
   onExportJson,
 }: StepSummaryProps) {
   const {lang, t} = useI18n();
@@ -47,6 +51,14 @@ export function StepSummary({
         assetMetas.map((m) => m.assetId),
       ),
     [project, assetMetas],
+  );
+  const appIdentity = useMemo(
+    () => project.appIdentity ?? createDefaultAppIdentity(project),
+    [project],
+  );
+  const identityReport = useMemo(
+    () => validateAppIdentity(appIdentity, assetMetas),
+    [appIdentity, assetMetas],
   );
 
   const bgMeta = assetMetas.find((m) => m.assetId === mainMenu.backgroundAssetId);
@@ -306,6 +318,57 @@ export function StepSummary({
             })}
           </dd>
         </div>
+      </div>
+
+      {/* App Identity & PWA Readiness Summary Card */}
+      <div className="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-[var(--ui-accent-fg)]" />
+            <h2 className="font-display text-sm font-semibold text-[var(--ui-text)]">
+              {t('appIdentity.cardTitle')}
+            </h2>
+          </div>
+          {onOpenAppIdentity && (
+            <button
+              type="button"
+              onClick={onOpenAppIdentity}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ui-accent-fg)] hover:underline whitespace-nowrap"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>{t('summary.edit')}</span>
+            </button>
+          )}
+        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+          <div>
+            <dt className="text-[var(--ui-text-muted)]">{t('appIdentity.appNameLabel')}</dt>
+            <dd className="mt-0.5 truncate font-medium text-[var(--ui-text)]">
+              {appIdentity.appName.trim() || t('summary.notSpecified')}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[var(--ui-text-muted)]">{t('appIdentity.shortNameLabel')}</dt>
+            <dd className="mt-0.5 truncate font-medium text-[var(--ui-text)]">
+              {appIdentity.shortName.trim() || t('summary.notSpecified')}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[var(--ui-text-muted)]">{t('appIdentity.readinessLabel')}</dt>
+            <dd className="font-studio-mono mt-0.5 font-semibold text-[var(--ui-accent-fg)] tabular-nums">
+              {identityReport.readinessScore}%
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[var(--ui-text-muted)]">{t('appIdentity.tabIcons')}</dt>
+            <dd className="font-studio-mono mt-0.5 font-medium text-[var(--ui-text)] tabular-nums">
+              {t('appIdentity.iconsCountLabel', {
+                count: identityReport.configuredIconCount,
+                total: identityReport.totalIconSlots,
+              })}
+            </dd>
+          </div>
+        </dl>
       </div>
 
       {/* IndexedDB & Asset Pool Status */}

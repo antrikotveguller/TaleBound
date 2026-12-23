@@ -84,6 +84,7 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
       background: #090b11;
       user-select: none;
       transform-origin: top left;
+      touch-action: manipulation;
     }
     .bg-layer {
       position: absolute;
@@ -341,6 +342,7 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
     }
     .dialogue-box {
       cursor: pointer;
+      touch-action: manipulation;
     }
     .tw-cursor {
       display: inline-block;
@@ -352,9 +354,23 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
       margin-left: 0;
       margin-right: 2px;
     }
+    .tw-continue-glyph {
+      display: inline-block;
+      margin-left: 6px;
+      font-weight: 700;
+      animation: tbContinuePulse 1.15s ease-in-out infinite;
+    }
+    [dir="rtl"] .tw-continue-glyph {
+      margin-left: 0;
+      margin-right: 6px;
+    }
     @keyframes twBlink {
       0%, 100% { opacity: 1; }
       50% { opacity: 0.2; }
+    }
+    @keyframes tbContinuePulse {
+      0%, 100% { transform: translateY(0); opacity: 0.65; }
+      50% { transform: translateY(2px); opacity: 1; }
     }
     .dialogue-head {
       display: flex;
@@ -362,17 +378,15 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
       justify-content: space-between;
       margin-bottom: 8px;
       gap: 12px;
+      min-height: 1.2em;
     }
     .speaker { font-weight: 700; }
-    .counter {
-      opacity: 0.7;
-      font-variant-numeric: tabular-nums;
-    }
     .dialogue-text {
       margin: 0;
       line-height: 1.55;
       min-height: 2.8em;
       text-align: left;
+      white-space: pre-wrap;
     }
     [dir="rtl"] .dialogue-text {
       text-align: right;
@@ -380,9 +394,16 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
     .dialogue-nav {
       border-top: 1px solid rgba(255,255,255,0.12);
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
+    }
+    .vn-quick-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
     }
     .nav-btn {
       appearance: none;
@@ -390,6 +411,202 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
       font-weight: 600;
       cursor: pointer;
       font-family: inherit;
+      touch-action: manipulation;
+    }
+    .nav-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+    .vn-action-btn {
+      appearance: none;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(7,10,20,0.45);
+      color: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      touch-action: manipulation;
+      transition: background-color 0.14s ease, border-color 0.14s ease;
+    }
+    .vn-action-btn:hover { background: rgba(255,255,255,0.12); }
+    .vn-action-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+    .vn-action-btn.active {
+      background: rgba(245,176,65,0.22);
+      border-color: rgba(245,176,65,0.85);
+    }
+    .vn-modal-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 70;
+      background: rgba(4, 6, 12, 0.78);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .vn-modal-card {
+      width: 100%;
+      max-width: 720px;
+      max-height: 86%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .vn-modal-body {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .vn-history-entry {
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(0,0,0,0.28);
+      padding: 10px 14px;
+    }
+    .vn-slot-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    .vn-slot-card {
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(0,0,0,0.3);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-align: left;
+    }
+    .vn-auto-slot-card {
+      border-color: rgba(245,176,65,0.45);
+      background: rgba(69,39,10,0.28);
+    }
+    .vn-save-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.28);
+      padding: 8px 10px;
+    }
+    .vn-save-name-input {
+      min-width: 160px;
+      flex: 1;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(0,0,0,0.42);
+      color: #f8fafc;
+      padding: 6px 10px;
+      font-family: inherit;
+    }
+    .vn-storage-note {
+      margin: 0;
+      font-size: 11px;
+      opacity: 0.72;
+      line-height: 1.4;
+    }
+    .vn-import-error {
+      border-radius: 8px;
+      border: 1px solid rgba(244,63,94,0.55);
+      background: rgba(76,5,25,0.55);
+      color: #fecdd3;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .vn-overwrite-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-radius: 10px;
+      border: 1px solid rgba(245,176,65,0.65);
+      background: rgba(69,39,10,0.48);
+      padding: 10px 12px;
+    }
+    .vn-gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .vn-gallery-item {
+      margin: 0;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(0,0,0,0.34);
+      overflow: hidden;
+    }
+    .vn-gallery-img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+    }
+    .vn-gallery-cap {
+      padding: 6px 8px;
+      font-size: 12px;
+      opacity: 0.85;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tb-custom-menu-stage {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+    }
+    .tb-custom-menu-item {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .tb-menu-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .tb-menu-logo-img {
+      display: block;
+      object-fit: contain;
+    }
+    [dir="rtl"] .vn-slot-card { text-align: right; }
+    .vn-speed-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .vn-speed-btn {
+      appearance: none;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.35);
+      color: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .vn-toast {
+      position: absolute;
+      left: 50%;
+      top: 18px;
+      transform: translateX(-50%);
+      z-index: 80;
+      background: rgba(7,10,20,0.92);
+      border: 1px solid rgba(245,176,65,0.55);
+      color: #f8fafc;
+      border-radius: 10px;
+      font-weight: 600;
+      pointer-events: none;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.55);
     }
     .choice-list {
       display: flex;
@@ -434,7 +651,9 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
       position: absolute;
       inset: 0;
       z-index: 30;
-      background: #080809;
+      background:
+        radial-gradient(circle at 50% 48%, rgba(206, 151, 90, 0.08) 0%, rgba(9, 11, 17, 0) 58%),
+        #090b11;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -453,7 +672,6 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
       text-align: center;
     }
     .tb-intro-logo-wrap {
-      mix-blend-mode: lighten;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -470,9 +688,8 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      border-radius: 12px;
-      border: 1px solid #2E2821;
-      background: #11100F;
+      background: transparent;
+      border: none;
       padding: 24px;
     }
     .tb-dev-intro-screen {

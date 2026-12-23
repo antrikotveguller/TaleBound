@@ -60,7 +60,11 @@ interface StepSceneEditorProps {
   onStopMotionTest: () => void;
   onSelectScene: (sceneId: string) => void;
   onAddScene: () => void;
-  onAddChildScene: (parentSceneId: string, choiceLabel?: string) => string | null;
+  onAddChildScene: (
+    parentSceneId: string,
+    choiceLabel?: string,
+    targetChoiceId?: string,
+  ) => string | null;
   onDuplicateScene: (sceneId: string) => void;
   onDeleteScene: (sceneId: string) => void;
   onMoveScene: (sceneId: string, direction: 'up' | 'down') => void;

@@ -1,5 +1,12 @@
 import {useState} from 'react';
-import {ArrowLeft, ArrowRight} from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  FastForward,
+  History,
+  Menu,
+  Play,
+} from 'lucide-react';
 import {getLanguageDirection} from '../../data/turkicLanguages';
 import {useProcessedVisual} from '../../hooks/useProcessedVisual';
 import {useI18n} from '../../i18n/I18nContext';
@@ -106,9 +113,7 @@ function PlayerCharacterSprite({
 
 interface PlayerSceneViewProps {
   activeScene: SceneItem;
-  sceneIndex: number;
-  totalScenes: number;
-  sceneHistoryLength: number;
+  canGoBack: boolean;
   theme: ThemeSettings;
   metrics: StageTypographyMetrics;
   unit: number;
@@ -125,6 +130,8 @@ interface PlayerSceneViewProps {
   activeChoices: SceneChoice[];
   hasChoices: boolean;
   linearNextResult: number | 'ended';
+  isAutoPlay: boolean;
+  isSkipRead: boolean;
   allGameLanguages: CustomGameLanguage[];
   activePlayerLang: string;
   primaryGameLanguage: LanguageCode;
@@ -132,16 +139,18 @@ interface PlayerSceneViewProps {
   langMenuOpen: boolean;
   onSetLangMenuOpen: (updater: boolean | ((open: boolean) => boolean)) => void;
   onSelectLanguage: (code: string) => void;
-  onAdvanceOrComplete: () => void;
+  onAdvanceOrComplete: (eventDetail?: number) => void;
   onPrevScene: () => void;
-  onChooseOption: (targetSceneId: string | null) => void;
+  onChooseOption: (choice: SceneChoice, resolvedLabel: string) => void;
+  onOpenHistory: () => void;
+  onToggleAutoPlay: () => void;
+  onToggleSkipRead: () => void;
+  onOpenSystemMenu: () => void;
 }
 
 export function PlayerSceneView({
   activeScene,
-  sceneIndex,
-  totalScenes,
-  sceneHistoryLength,
+  canGoBack,
   theme,
   metrics,
   unit,
@@ -158,6 +167,8 @@ export function PlayerSceneView({
   activeChoices,
   hasChoices,
   linearNextResult,
+  isAutoPlay,
+  isSkipRead,
   allGameLanguages,
   activePlayerLang,
   primaryGameLanguage,
@@ -168,11 +179,18 @@ export function PlayerSceneView({
   onAdvanceOrComplete,
   onPrevScene,
   onChooseOption,
+  onOpenHistory,
+  onToggleAutoPlay,
+  onToggleSkipRead,
+  onOpenSystemMenu,
 }: PlayerSceneViewProps) {
   const {t} = useI18n();
   const [failedBgUrl, setFailedBgUrl] = useState<string | null>(null);
   const canShowSceneBg = Boolean(processedSceneBgUrl && processedSceneBgUrl !== failedBgUrl);
   const activeDir = getLanguageDirection(activePlayerLang);
+
+  const quickFontPx = `${Math.max(11, Math.round(13 * unit))}px`;
+  const quickPad = `${Math.max(5, Math.round(6 * unit))}px ${Math.max(8, Math.round(11 * unit))}px`;
 
   return (
     <>
@@ -269,8 +287,8 @@ export function PlayerSceneView({
       >
         <div
           dir={activeDir}
-          onClick={onAdvanceOrComplete}
-          className="cursor-pointer"
+          onClick={(e) => onAdvanceOrComplete(e.detail)}
+          className="cursor-pointer touch-manipulation"
           style={{
             ...getDialogueBoxCss({
               borderStyle: theme.dialogueBorderStyle,
@@ -283,35 +301,16 @@ export function PlayerSceneView({
             padding: `${metrics.dialoguePadY}px ${metrics.dialoguePadX}px`,
           }}
         >
-          <div className="mb-2 flex items-center justify-between gap-3">
-            {resolvedSpeaker ? (
+          {resolvedSpeaker && (
+            <div className="mb-2 flex items-center justify-between gap-3">
               <span
                 className="font-bold tracking-wide"
                 style={{color: theme.accentColor, fontSize: `${metrics.speakerFontPx}px`}}
               >
                 {resolvedSpeaker}
               </span>
-            ) : (
-              <span className="opacity-65" style={{fontSize: `${Math.round(15 * unit)}px`}}>
-                {activeScene.title}
-              </span>
-            )}
-            <div className="flex items-center gap-3">
-              {(isTyping || !hasChoices) && (
-                <span className="opacity-65" style={{fontSize: `${Math.round(14 * unit)}px`}}>
-                  {isTyping
-                    ? t('player.clickToCompleteHint')
-                    : t('player.clickToContinueHint')}
-                </span>
-              )}
-              <span
-                className="opacity-65 tabular-nums"
-                style={{fontSize: `${Math.round(15 * unit)}px`}}
-              >
-                {sceneIndex + 1} / {totalScenes}
-              </span>
             </div>
-          </div>
+          )}
 
           <p
             className="leading-relaxed"
@@ -330,6 +329,15 @@ export function PlayerSceneView({
                 ▍
               </span>
             )}
+            {!isTyping && !hasChoices && showDialogueBox && (
+              <span
+                aria-hidden="true"
+                className="ms-1.5 inline-block align-baseline text-[0.8em] opacity-85 animate-bounce motion-reduce:animate-none"
+                style={{color: theme.accentColor}}
+              >
+                ▾
+              </span>
+            )}
           </p>
 
           {!isTyping && hasChoices && (
@@ -340,13 +348,13 @@ export function PlayerSceneView({
                 gap: `${Math.round(8 * unit)}px`,
               }}
             >
-              {activeChoices.map((choice, cIdx) => {
-                const choiceLabel =
-                  resolveChoiceLabel(
-                    choice,
-                    activePlayerLang,
-                    primaryGameLanguage,
-                  ).trim() || `${cIdx + 1}`;
+              {activeChoices.map((choice) => {
+                const choiceLabel = resolveChoiceLabel(
+                  choice,
+                  activePlayerLang,
+                  primaryGameLanguage,
+                ).trim();
+                if (!choiceLabel) return null;
                 return (
                   <button
                     key={choice.id}
@@ -354,9 +362,9 @@ export function PlayerSceneView({
                     onClick={(e) => {
                       e.stopPropagation();
                       unlockTypewriterAudio();
-                      onChooseOption(choice.targetSceneId);
+                      onChooseOption(choice, choiceLabel);
                     }}
-                    className="flex w-full items-center justify-between gap-3 text-start font-semibold transition-transform hover:translate-x-0.5 active:scale-[0.99]"
+                    className="flex w-full touch-manipulation items-center justify-between gap-3 text-start font-semibold transition-transform hover:translate-x-0.5 active:scale-[0.99]"
                     style={{
                       ...getDialogueBoxCss({
                         borderStyle: theme.dialogueBorderStyle,
@@ -387,46 +395,126 @@ export function PlayerSceneView({
           )}
 
           <div
-            className="flex items-center justify-between gap-3 border-t border-white/10"
+            className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10"
             style={{
-              marginTop: `${Math.round(16 * unit)}px`,
-              paddingTop: `${Math.round(12 * unit)}px`,
+              marginTop: `${Math.round(14 * unit)}px`,
+              paddingTop: `${Math.round(10 * unit)}px`,
             }}
           >
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onPrevScene();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border font-medium transition-opacity hover:opacity-90"
-              style={{
-                borderColor: `${theme.borderColor}88`,
-                color: theme.textColor,
-                padding: `${Math.round(8 * unit)}px ${Math.round(16 * unit)}px`,
-                fontSize: `${Math.round(15 * unit)}px`,
-              }}
-            >
-              <ArrowLeft className={`h-4 w-4 shrink-0 ${activeDir === 'rtl' ? 'rotate-180' : ''}`} />
-              <span>
-                {sceneHistoryLength === 0 && sceneIndex === 0
-                  ? t('player.backToMenu')
-                  : t('player.prevScene')}
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!canGoBack}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!canGoBack) return;
+                  onPrevScene();
+                }}
+                className="inline-flex touch-manipulation items-center gap-1.5 rounded-lg border font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
+                style={{
+                  borderColor: `${theme.borderColor}88`,
+                  color: theme.textColor,
+                  padding: `${Math.round(7 * unit)}px ${Math.round(14 * unit)}px`,
+                  fontSize: `${Math.round(14 * unit)}px`,
+                }}
+              >
+                <ArrowLeft
+                  className={`h-4 w-4 shrink-0 ${activeDir === 'rtl' ? 'rotate-180' : ''}`}
+                />
+                <span>{t('player.backBtn')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenHistory();
+                }}
+                className="inline-flex touch-manipulation items-center gap-1 rounded-lg border border-white/15 bg-black/30 font-medium text-white/90 transition-colors hover:bg-white/10"
+                style={{padding: quickPad, fontSize: quickFontPx}}
+              >
+                <History className="h-3.5 w-3.5 shrink-0" />
+                <span>{t('player.historyBtn')}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={isAutoPlay}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleAutoPlay();
+                }}
+                className={`inline-flex touch-manipulation items-center gap-1 rounded-lg border font-medium transition-colors ${
+                  isAutoPlay ? 'font-bold' : 'border-white/15 bg-black/30 text-white/90 hover:bg-white/10'
+                }`}
+                style={{
+                  padding: quickPad,
+                  fontSize: quickFontPx,
+                  ...(isAutoPlay
+                    ? {
+                        borderColor: theme.accentColor,
+                        backgroundColor: 'rgba(245, 176, 65, 0.2)',
+                        color: theme.accentColor,
+                      }
+                    : {}),
+                }}
+              >
+                <Play className="h-3 w-3 shrink-0" />
+                <span>{isAutoPlay ? t('player.autoPlayActive') : t('player.autoPlay')}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={isSkipRead}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleSkipRead();
+                }}
+                className={`inline-flex touch-manipulation items-center gap-1 rounded-lg border font-medium transition-colors ${
+                  isSkipRead ? 'font-bold' : 'border-white/15 bg-black/30 text-white/90 hover:bg-white/10'
+                }`}
+                style={{
+                  padding: quickPad,
+                  fontSize: quickFontPx,
+                  ...(isSkipRead
+                    ? {
+                        borderColor: theme.accentColor,
+                        backgroundColor: 'rgba(245, 176, 65, 0.2)',
+                        color: theme.accentColor,
+                      }
+                    : {}),
+                }}
+              >
+                <FastForward className="h-3.5 w-3.5 shrink-0" />
+                <span>{isSkipRead ? t('player.skipReadActive') : t('player.skipRead')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenSystemMenu();
+                }}
+                className="inline-flex touch-manipulation items-center gap-1 rounded-lg border border-white/15 bg-black/30 font-medium text-white/90 transition-colors hover:bg-white/10"
+                style={{padding: quickPad, fontSize: quickFontPx}}
+              >
+                <Menu className="h-3.5 w-3.5 shrink-0" />
+                <span>{t('player.menuBtn')}</span>
+              </button>
+            </div>
 
             {(isTyping || !hasChoices) && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onAdvanceOrComplete();
+                  onAdvanceOrComplete(e.detail);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg font-semibold text-[#070A14] transition-transform active:scale-95"
+                className="inline-flex touch-manipulation items-center gap-1.5 rounded-lg font-semibold text-[#070A14] transition-transform active:scale-95"
                 style={{
                   backgroundColor: theme.accentColor,
-                  padding: `${Math.round(8 * unit)}px ${Math.round(18 * unit)}px`,
-                  fontSize: `${Math.round(15 * unit)}px`,
+                  padding: `${Math.round(7 * unit)}px ${Math.round(16 * unit)}px`,
+                  fontSize: `${Math.round(14 * unit)}px`,
                 }}
               >
                 <span>
@@ -436,7 +524,9 @@ export function PlayerSceneView({
                       ? t('player.finishStory')
                       : t('player.nextScene')}
                 </span>
-                <ArrowRight className={`h-4 w-4 shrink-0 ${activeDir === 'rtl' ? 'rotate-180' : ''}`} />
+                <ArrowRight
+                  className={`h-4 w-4 shrink-0 ${activeDir === 'rtl' ? 'rotate-180' : ''}`}
+                />
               </button>
             )}
           </div>

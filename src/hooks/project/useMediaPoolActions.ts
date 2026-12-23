@@ -72,14 +72,21 @@ export function useMediaPoolActions({
     async (
       file: File,
       kind: AssetKind,
-      options?: {pixelArt?: boolean; folderPath?: string; forceMoveFolder?: boolean},
+      options?: {
+        pixelArt?: boolean;
+        folderPath?: string;
+        forceMoveFolder?: boolean;
+        disableOptimize?: boolean;
+      },
     ): Promise<AssetMeta | null> => {
       try {
         setSaveStatus('saving');
         const resSpec = getResolutionSpec(project?.resolution);
         const {asset, deduplicated, advisory} = await upsertAssetFromFile(file, kind, {
           pixelArt: options?.pixelArt,
-          safeOptimizeLargeImages: project?.mediaSettings.safeOptimizeLargeImages ?? false,
+          safeOptimizeLargeImages: options?.disableOptimize
+            ? false
+            : (project?.mediaSettings.safeOptimizeLargeImages ?? false),
           maxDimensionPx: project?.mediaSettings.maxDimensionPx ?? 1920,
           minResolutionWidth: resSpec.width,
           minResolutionHeight: resSpec.height,

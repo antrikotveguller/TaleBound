@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {motion, useReducedMotion} from 'motion/react';
 import {ArrowRight} from 'lucide-react';
 import {useI18n} from '../i18n/I18nContext';
+import {getEngineIntroLogoCandidates} from '../utils/introSequence';
 
 interface IntroSplashProps {
   onComplete: () => void;
@@ -9,12 +10,13 @@ interface IntroSplashProps {
 
 const SPLASH_FADE_START_MS = 2700;
 const SPLASH_DURATION_MS = 3500;
-const LOGO_SRC = `${import.meta.env.BASE_URL}assets/aistudio/file_00000000613081f4b608b01e3164ad37_19996972.png`;
+const LOGO_CANDIDATES = getEngineIntroLogoCandidates();
 
 export function IntroSplash({onComplete}: IntroSplashProps) {
   const {t} = useI18n();
   const prefersReducedMotion = useReducedMotion();
   const [isExiting, setIsExiting] = useState(false);
+  const [logoCandidateIdx, setLogoCandidateIdx] = useState(0);
   const [logoError, setLogoError] = useState(false);
   const completedRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
@@ -53,13 +55,21 @@ export function IntroSplash({onComplete}: IntroSplashProps) {
     };
   }, [finishSplash]);
 
+  const handleLogoImgError = () => {
+    if (logoCandidateIdx + 1 < LOGO_CANDIDATES.length) {
+      setLogoCandidateIdx((prev) => prev + 1);
+    } else {
+      setLogoError(true);
+    }
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={t('splash.dialogLabel')}
       onClick={finishSplash}
-      className={`fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-[#080809] px-3 sm:px-6 transition-opacity duration-[800ms] ease-out select-none ${
+      className={`fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-[#090b11] bg-[radial-gradient(circle_at_50%_46%,rgba(206,151,90,0.08)_0%,rgba(9,11,17,0)_58%)] px-3 sm:px-6 transition-opacity duration-[800ms] ease-out select-none ${
         isExiting ? 'opacity-0' : 'opacity-100'
       }`}
     >
@@ -83,10 +93,10 @@ export function IntroSplash({onComplete}: IntroSplashProps) {
           initial={prefersReducedMotion ? {opacity: 1, scale: 1} : {opacity: 0, scale: 0.94}}
           animate={{opacity: 1, scale: 1}}
           transition={{duration: prefersReducedMotion ? 0 : 1.2, ease: [0.16, 1, 0.3, 1]}}
-          className="mix-blend-lighten flex items-center justify-center"
+          className="flex items-center justify-center"
         >
           {logoError ? (
-            <div className="flex h-64 w-64 flex-col items-center justify-center rounded-xl border border-[#2E2821] bg-[#11100F] px-6 sm:h-80 sm:w-80">
+            <div className="flex h-64 w-64 flex-col items-center justify-center px-6 sm:h-80 sm:w-80">
               <span className="font-display text-3xl font-bold tracking-tight text-[#EED9B7]">
                 TaleBound
               </span>
@@ -94,10 +104,10 @@ export function IntroSplash({onComplete}: IntroSplashProps) {
             </div>
           ) : (
             <img
-              src={LOGO_SRC}
+              src={LOGO_CANDIDATES[logoCandidateIdx]}
               alt={t('splash.logoAlt')}
               referrerPolicy="no-referrer"
-              onError={() => setLogoError(true)}
+              onError={handleLogoImgError}
               className="pixelated-art h-64 w-64 object-contain sm:h-80 sm:w-80"
             />
           )}

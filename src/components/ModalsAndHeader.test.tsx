@@ -489,4 +489,45 @@ describe('Studio header and modal interaction flows', () => {
       vi.useRealTimers();
     }
   });
+
+  it('BetaWelcomeModal localizes content and lang attribute across en, az, and ja UI languages', () => {
+    const cases = [
+      {
+        lang: 'en' as const,
+        expectedTitle: 'TaleBound — Beta Release',
+        expectedClose: 'Close',
+        expectedDev: 'Developer: Arif Kılıç',
+      },
+      {
+        lang: 'az' as const,
+        expectedTitle: 'TaleBound — Beta Versiyası',
+        expectedClose: 'Bağla',
+        expectedDev: 'Tərtibatçı: Arif Kılıç',
+      },
+      {
+        lang: 'ja' as const,
+        expectedTitle: 'TaleBound — ベータ版',
+        expectedClose: '閉じる',
+        expectedDev: '開発者: Arif Kılıç',
+      },
+    ];
+
+    for (const c of cases) {
+      act(() => {
+        root.render(
+          <I18nProvider lang={c.lang} onChangeLang={() => {}}>
+            <BetaWelcomeModal isOpen onClose={() => {}} />
+          </I18nProvider>,
+        );
+      });
+
+      const dialog = container.querySelector('[role="dialog"]');
+      expect(dialog?.getAttribute('lang')).toBe(c.lang);
+      expect(dialog?.getAttribute('dir')).toBe('ltr');
+      const text = container.textContent ?? '';
+      expect(text).toContain(c.expectedTitle);
+      expect(text).toContain(c.expectedDev);
+      expect(container.querySelector(`button[aria-label="${c.expectedClose}"]`)).not.toBeNull();
+    }
+  });
 });

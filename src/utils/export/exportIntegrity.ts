@@ -4,7 +4,7 @@ import {isSafeArchiveEntryPath} from '../zipSecurity';
 import type {EmbeddedAssetEntry} from './exportTypes';
 
 export interface VerifyExportPackageParams {
-  mode: 'single-html' | 'zip-package';
+  mode: 'single-html' | 'zip-package' | 'pwa-package';
   html: string;
   runtimeJs?: string;
   stylesCss?: string;
@@ -12,6 +12,7 @@ export interface VerifyExportPackageParams {
   processedUrlsMap: Record<string, string>;
   engineLogoSrc: string;
   zip?: JSZip | null;
+  zipRootPrefix?: string;
   missingAssetIds: string[];
   strictMissingAssets?: boolean;
   skipFullPayloadReparse?: boolean;
@@ -27,6 +28,7 @@ export function verifyExportPackageIntegrity(params: VerifyExportPackageParams):
     processedUrlsMap,
     engineLogoSrc,
     zip,
+    zipRootPrefix,
     missingAssetIds,
     strictMissingAssets,
     skipFullPayloadReparse,
@@ -46,13 +48,18 @@ export function verifyExportPackageIntegrity(params: VerifyExportPackageParams):
     html,
   );
   const cspHeaderValue = cspMetaMatch?.[1] ?? '';
+  const hasValidWorkerCsp =
+    mode === 'pwa-package'
+      ? cspHeaderValue.includes("worker-src 'self'") && cspHeaderValue.includes("manifest-src 'self'")
+      : cspHeaderValue.includes("worker-src 'none'");
+
   if (
     !cspMetaMatch ||
     !cspHeaderValue ||
     cspHeaderValue.includes("'unsafe-eval'") ||
     cspHeaderValue.includes("'unsafe-inline'") ||
     !cspHeaderValue.includes("default-src 'none'") ||
-    !cspHeaderValue.includes("worker-src 'none'") ||
+    !hasValidWorkerCsp ||
     !cspHeaderValue.includes("frame-src 'none'") ||
     !cspHeaderValue.includes("object-src 'none'") ||
     !cspHeaderValue.includes("base-uri 'none'")
@@ -78,7 +85,8 @@ export function verifyExportPackageIntegrity(params: VerifyExportPackageParams):
     throw new Error('Dışa aktarılan oyun verisinde geçerli sahne listesi bulunamadı.');
   }
 
-  const scriptContentToCheck = mode === 'zip-package' ? runtimeJs || '' : html;
+  const usesExternalRuntime = mode === 'zip-package' || mode === 'pwa-package';
+  const scriptContentToCheck = usesExternalRuntime ? runtimeJs || '' : html;
   if (
     !scriptContentToCheck.includes('TB_ALLOWED_FONTS') ||
     !scriptContentToCheck.includes('tbProcessDitherPixels') ||
@@ -101,15 +109,34 @@ export function verifyExportPackageIntegrity(params: VerifyExportPackageParams):
     throw new Error('Motor logosu için güvensiz URL tespit edildi.');
   }
 
-  if (mode === 'zip-package') {
+  if (usesExternalRuntime) {
     if (!zip) {
       throw new Error('ZIP arşivi oluşturulamadı.');
     }
     if (!stylesCss || !runtimeJs) {
       throw new Error('ZIP paketi için harici CSS veya JS dosyaları eksik.');
     }
-    if (!zip.file('index.html') || !zip.file('styles.css') || !zip.file('runtime.js')) {
-      throw new Error('ZIP paketi zorunlu kök dosyalarından (index.html, styles.css, runtime.js) biri eksik.');
+    const cleanPrefix =
+      mode === 'pwa-package' && zipRootPrefix ? `${zipRootPrefix.replace(/\/+$/, '')}/` : '';
+    const requiredRootFiles =
+      mode === 'pwa-package'
+        ? [
+            'index.html',
+            'styles.css',
+            'runtime.js',
+            'pwa-client.js',
+            'manifest.webmanifest',
+            'sw.js',
+            'README.txt',
+          ]
+        : ['index.html', 'styles.css', 'runtime.js'];
+
+    for (const fileName of requiredRootFiles) {
+      if (!zip.file(`${cleanPrefix}${fileName}`)) {
+        throw new Error(
+          `ZIP paketi zorunlu kök dosyalarından biri eksik: ${cleanPrefix}${fileName}`,
+        );
+      }
     }
 
     const expectedPaths: string[] = [];
@@ -132,8 +159,8 @@ export function verifyExportPackageIntegrity(params: VerifyExportPackageParams):
         continue;
       }
       uniquePaths.add(relPath);
-      if (!zip.file(relPath)) {
-        throw new Error(`ZIP paketinde beklenen medya dosyası eksik: ${relPath}`);
+      if (!zip.file(`${cleanPrefix}${relPath}`)) {
+        throw new Error(`ZIP paketinde beklenen medya dosyası eksik: ${cleanPrefix}${relPath}`);
       }
     }
   }

@@ -5,11 +5,24 @@ export interface EmbeddedAssetEntry {
   pixelArt: boolean;
 }
 
+export interface BuildStandaloneHtmlPwaMeta {
+  manifestHref: string;
+  themeColor: string;
+  backgroundColor: string;
+  appleTitle: string;
+  appleTouchIconHref?: string;
+  favicon16Href?: string;
+  favicon32Href?: string;
+  favicon48Href?: string;
+  pwaClientScriptSrc: string;
+}
+
 export interface BuildStandaloneHtmlOptions {
-  mode?: 'single-html' | 'zip-package';
+  mode?: 'single-html' | 'zip-package' | 'pwa-package';
   offlineStrict?: boolean;
   externalCssHref?: string;
   externalScriptSrc?: string;
+  pwa?: BuildStandaloneHtmlPwaMeta;
 }
 
 export interface ExportPackageOptions {
