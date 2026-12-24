@@ -455,4 +455,220 @@ describe('GamePlayerModal Visual Novel Engine parity', () => {
     expect(persisted['4']?.sceneId).toBe('sc_2');
     expect(persisted['4']?.saveName).toBe('İçe Aktarılan Slot');
   });
+
+  function buildSixSceneProject() {
+    const project = createDefaultProject('tr');
+    project.mainMenu.gameTitle = 'Altı Sahneli Test';
+    project.scenes = [
+      {
+        ...project.scenes[0],
+        id: 's1',
+        title: 'Sahne Bir',
+        speakerName: 'Ela',
+        dialogueText: 'Birinci diyalog metni burada bitiyor.',
+        choices: [{id: 'blank_1', label: '   ', targetSceneId: 's2'}],
+        nextSceneId: 's2',
+      },
+      {
+        ...project.scenes[0],
+        id: 's2',
+        title: 'Sahne İki',
+        speakerName: 'Kerem',
+        dialogueText: 'İkinci diyalog metni.',
+        choices: [],
+        nextSceneId: 's3',
+      },
+      {
+        ...project.scenes[0],
+        id: 's3',
+        title: 'Sahne Üç',
+        speakerName: '',
+        dialogueText: 'Üçüncü anlatıcı diyalogu.',
+        choices: [],
+        nextSceneId: 's4',
+      },
+      {
+        ...project.scenes[0],
+        id: 's4',
+        title: 'Sahne Dört',
+        speakerName: 'Ela',
+        dialogueText: 'Dördüncü diyalog metni.',
+        choices: [{id: 'blank_4', label: '\t\n', targetSceneId: 's5'}],
+        nextSceneId: 's5',
+      },
+      {
+        ...project.scenes[0],
+        id: 's5',
+        title: 'Sahne Beş',
+        speakerName: 'Kerem',
+        dialogueText: 'Beşinci diyalog metni.',
+        choices: [],
+        nextSceneId: 's6',
+      },
+      {
+        ...project.scenes[0],
+        id: 's6',
+        title: 'Sahne Altı',
+        speakerName: 'Ela',
+        dialogueText: 'Son diyalog metni.',
+        choices: [],
+        nextSceneId: null,
+      },
+    ];
+    return project;
+  }
+
+  function startSixScenePlayer() {
+    const project = buildSixSceneProject();
+    act(() => {
+      root.render(
+        <I18nProvider lang="tr" onChangeLang={() => {}}>
+          <GamePlayerModal
+            isOpen
+            project={project}
+            assetMetas={[]}
+            assetUrls={{}}
+            onClose={() => {}}
+          />
+        </I18nProvider>,
+      );
+    });
+    act(() => {
+      (container.querySelector('[data-testid="engine-intro-screen"]') as HTMLElement).click();
+    });
+    const startBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Oyuna Başla'),
+    ) as HTMLButtonElement;
+    act(() => {
+      startBtn.click();
+    });
+  }
+
+  it('Issue 1: first click completes dialogue with NO stray "1" and second click after guard advances cleanly', () => {
+    vi.useFakeTimers();
+    try {
+      startSixScenePlayer();
+
+      const getDialogueBox = () =>
+        Array.from(container.querySelectorAll('div.cursor-pointer')).find((el) =>
+          el.querySelector('p'),
+        ) as HTMLDivElement;
+
+      // Scene 1: first click while typing completes text without rendering "1"
+      act(() => {
+        getDialogueBox().dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+      });
+      const textAfterFirstClick = getDialogueBox().textContent ?? '';
+      expect(textAfterFirstClick).toContain('Birinci diyalog metni burada bitiyor.');
+      expect(textAfterFirstClick).not.toMatch(/\b1\b/);
+      const buttonsAfterFirstClick = Array.from(container.querySelectorAll('button'));
+      expect(buttonsAfterFirstClick.some((b) => b.textContent?.trim() === '1')).toBe(false);
+
+      // Double-click (detail: 2) or rapid click (< 180ms) must NOT skip Scene 1
+      act(() => {
+        getDialogueBox().dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 2}));
+      });
+      expect(container.textContent).toContain('Birinci diyalog metni burada bitiyor.');
+      act(() => {
+        vi.advanceTimersByTime(100);
+        getDialogueBox().dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+      });
+      expect(container.textContent).toContain('Birinci diyalog metni burada bitiyor.');
+
+      // Second deliberate click (>= 180ms later) advances to Scene 2
+      act(() => {
+        vi.advanceTimersByTime(250);
+        getDialogueBox().dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+      });
+      expect(container.textContent).toContain('Kerem');
+
+      // Scene 2 first click completes text with NO stray "1"
+      act(() => {
+        getDialogueBox().dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+      });
+      expect(getDialogueBox().textContent).toContain('İkinci diyalog metni.');
+      expect(getDialogueBox().textContent).not.toMatch(/\b1\b/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Issue 2: shows NO dialogue or scene counter ("1 / 6", "2 / 6", etc.) across all 6 scenes', () => {
+    vi.useFakeTimers();
+    try {
+      startSixScenePlayer();
+
+      for (let i = 1; i <= 6; i += 1) {
+        const text = container.textContent ?? '';
+        expect(text).not.toMatch(/\b\d+\s*\/\s*6\b/);
+        expect(text).not.toMatch(/Sahne\s*\d+/i);
+        expect(container.querySelector('.counter')).toBeNull();
+
+        // Complete typing
+        const completeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Metni Tamamla'),
+        );
+        if (completeBtn) {
+          act(() => {
+            completeBtn.click();
+          });
+        }
+        expect(container.textContent ?? '').not.toMatch(/\b\d+\s*\/\s*6\b/);
+
+        if (i < 6) {
+          const nextBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Sonraki Sahne'),
+          );
+          expect(nextBtn).toBeDefined();
+          act(() => {
+            vi.advanceTimersByTime(250);
+            nextBtn!.click();
+          });
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Issue 3: never renders "Ana Menüye Dön" in the dialogue area, top bar, or mobile dock while playing', () => {
+    vi.useFakeTimers();
+    try {
+      startSixScenePlayer();
+
+      for (let i = 1; i <= 6; i += 1) {
+        const visibleButtons = Array.from(container.querySelectorAll('button')).filter(
+          (b) => !b.closest('[role="dialog"] [role="dialog"]'),
+        );
+        expect(
+          visibleButtons.some((b) => b.textContent?.includes('Ana Menüye Dön')),
+        ).toBe(false);
+        expect(container.querySelector('[data-testid="mobile-player-dock"]')?.textContent ?? '').not.toContain(
+          'Ana Menüye Dön',
+        );
+
+        const completeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Metni Tamamla'),
+        );
+        if (completeBtn) {
+          act(() => {
+            completeBtn.click();
+          });
+        }
+        expect(container.textContent ?? '').not.toContain('Ana Menüye Dön');
+
+        if (i < 6) {
+          const nextBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Sonraki Sahne'),
+          );
+          act(() => {
+            vi.advanceTimersByTime(250);
+            nextBtn!.click();
+          });
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

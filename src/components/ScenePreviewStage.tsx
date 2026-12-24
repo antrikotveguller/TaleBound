@@ -28,6 +28,7 @@ import {resolveSceneText} from '../utils/gameLanguages';
 import {getStageTypographyMetrics} from '../utils/resolution';
 import {resolveSceneTypewriter, unlockTypewriterAudio} from '../utils/typewriterAudio';
 import {getDialogueBoxCss, getGameFontStack} from '../utils/dialogueBoxStyle';
+import {filterPlayableChoices} from '../utils/vnPlayerEngine';
 import {EffectCompareState} from './DitherLabPanel';
 import {ScaledStageFrame} from './ScaledStageFrame';
 import {PointPickTarget} from './steps/StepSceneEditor';
@@ -506,10 +507,10 @@ export function ScenePreviewStage({
   const dialogueBackground = hexToRgba(theme.dialogueBgColor, theme.dialogueOpacity);
   const showDialogueBox = !isMotionTesting || isDialogueReady;
   const testCompleted = isMotionTesting && isTestCompleted;
-  const hasChoices = Boolean(scene && (scene.choices?.length ?? 0) > 0);
-
   const effectiveTypewriter = resolveSceneTypewriter(theme, scene);
   const resolvedLang = activeGameLanguage ?? primaryGameLanguage;
+  const hasChoices =
+    filterPlayableChoices(scene?.choices, resolvedLang, primaryGameLanguage, {}).length > 0;
   const resolvedSceneText = resolveSceneText(scene, resolvedLang, primaryGameLanguage);
   const fullSceneDialogue =
     resolvedSceneText.dialogueText.trim() || t('preview.defaultDialoguePlaceholder');

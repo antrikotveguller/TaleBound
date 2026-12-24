@@ -1017,4 +1017,168 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
       domC.window.close();
     }
   });
+
+  function buildSixSceneExportDom() {
+    const project = createDefaultProject('tr');
+    project.mainMenu.gameTitle = 'Altı Sahneli Export Test';
+    project.scenes = [
+      {
+        ...project.scenes[0],
+        id: 'e1',
+        title: 'Sahne 1',
+        speakerName: 'Ela',
+        dialogueText: 'Birinci exported diyalog metni.',
+        choices: [{id: 'blank_e1', label: '   ', targetSceneId: 'e2'}],
+        nextSceneId: 'e2',
+      },
+      {
+        ...project.scenes[0],
+        id: 'e2',
+        title: 'Sahne 2',
+        speakerName: 'Kerem',
+        dialogueText: 'İkinci exported diyalog metni.',
+        choices: [],
+        nextSceneId: 'e3',
+      },
+      {
+        ...project.scenes[0],
+        id: 'e3',
+        title: 'Sahne 3',
+        speakerName: '',
+        dialogueText: 'Üçüncü anlatıcı satırı.',
+        choices: [],
+        nextSceneId: 'e4',
+      },
+      {
+        ...project.scenes[0],
+        id: 'e4',
+        title: 'Sahne 4',
+        speakerName: 'Ela',
+        dialogueText: 'Dördüncü exported diyalog metni.',
+        choices: [{id: 'blank_e4', label: '\t\n', targetSceneId: 'e5'}],
+        nextSceneId: 'e5',
+      },
+      {
+        ...project.scenes[0],
+        id: 'e5',
+        title: 'Sahne 5',
+        speakerName: 'Kerem',
+        dialogueText: 'Beşinci exported diyalog metni.',
+        choices: [],
+        nextSceneId: 'e6',
+      },
+      {
+        ...project.scenes[0],
+        id: 'e6',
+        title: 'Sahne 6',
+        speakerName: 'Ela',
+        dialogueText: 'Altıncı son diyalog metni.',
+        choices: [],
+        nextSceneId: null,
+      },
+    ];
+    const html = buildStandaloneGameHtml(project, {});
+    let fakeNow = 90000;
+    const dom = new JSDOM(html, {
+      runScripts: 'dangerously',
+      pretendToBeVisual: true,
+      url: 'https://talebound.local/six-scenes.html',
+      beforeParse(win: Window & Record<string, unknown>) {
+        const winDate = win.Date as DateConstructor;
+        winDate.now = () => fakeNow;
+        const proto = (win.HTMLMediaElement as {prototype?: {pause?: () => void; play?: () => Promise<void>}})
+          ?.prototype;
+        if (proto) {
+          proto.pause = () => {};
+          proto.play = () => Promise.resolve();
+        }
+      },
+    });
+    const doc = dom.window.document;
+    (doc.querySelector('.tb-intro-screen') as HTMLElement)?.click();
+    (doc.querySelector('.start-btn') as HTMLElement)?.click();
+    return {
+      dom,
+      doc,
+      advanceClock: (ms: number) => {
+        fakeNow += ms;
+      },
+    };
+  }
+
+  it('Issue 1 (Export HTML): first click completes dialogue with NO stray "1", rapid/double-click blocked, second click advances', () => {
+    const {dom, doc, advanceClock} = buildSixSceneExportDom();
+    try {
+      const dlgBox = doc.querySelector('.dialogue-box') as HTMLElement;
+      dlgBox.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, detail: 1}));
+
+      expect(doc.querySelector('.dialogue-text')?.textContent).toContain('Birinci exported diyalog metni.');
+      expect(doc.querySelector('.dialogue-box')?.textContent).not.toMatch(/\b1\b/);
+      expect(doc.querySelectorAll('.choice-btn')).toHaveLength(0);
+
+      // Double-click and rapid click (< 180ms) must not skip
+      dlgBox.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, detail: 2}));
+      expect(doc.querySelector('.speaker')?.textContent).toBe('Ela');
+      advanceClock(100);
+      dlgBox.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, detail: 1}));
+      expect(doc.querySelector('.speaker')?.textContent).toBe('Ela');
+
+      // Second deliberate click (>= 180ms) advances cleanly to Scene 2
+      advanceClock(250);
+      dlgBox.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, detail: 1}));
+      expect(doc.querySelector('.speaker')?.textContent).toBe('Kerem');
+
+      // Complete Scene 2 -> zero stray "1"
+      (doc.querySelector('.dialogue-box') as HTMLElement).dispatchEvent(
+        new dom.window.MouseEvent('click', {bubbles: true, detail: 1}),
+      );
+      expect(doc.querySelector('.dialogue-text')?.textContent).toContain('İkinci exported diyalog metni.');
+      expect(doc.querySelector('.dialogue-box')?.textContent).not.toMatch(/\b1\b/);
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('Issue 2 (Export HTML): zero dialogue/scene counters ("1 / 6", etc.) across all 6 scenes', () => {
+    const {dom, doc, advanceClock} = buildSixSceneExportDom();
+    try {
+      for (let i = 1; i <= 6; i += 1) {
+        const stageText = doc.getElementById('stage')?.textContent ?? '';
+        expect(doc.querySelector('.counter')).toBeNull();
+        expect(stageText).not.toMatch(/\b\d+\s*\/\s*6\b/);
+        expect(stageText).not.toMatch(/Sahne\s*\d+/i);
+
+        (doc.querySelector('.dialogue-box') as HTMLElement)?.click();
+        expect(doc.getElementById('stage')?.textContent ?? '').not.toMatch(/\b\d+\s*\/\s*6\b/);
+
+        if (i < 6) {
+          advanceClock(250);
+          (doc.querySelector('.dialogue-box') as HTMLElement)?.click();
+        }
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('Issue 3 (Export HTML): zero "Ana Menüye Dön" in dialogue bar or playing HUD across all 6 scenes', () => {
+    const {dom, doc, advanceClock} = buildSixSceneExportDom();
+    try {
+      for (let i = 1; i <= 6; i += 1) {
+        const navBtns = Array.from(doc.querySelectorAll('.dialogue-nav button')) as HTMLButtonElement[];
+        expect(navBtns.some((b) => b.textContent?.includes('Ana Menüye Dön'))).toBe(false);
+        expect(doc.getElementById('stage')?.textContent ?? '').not.toContain('Ana Menüye Dön');
+
+        (doc.querySelector('.dialogue-box') as HTMLElement)?.click();
+        expect(doc.getElementById('stage')?.textContent ?? '').not.toContain('Ana Menüye Dön');
+
+        if (i < 6) {
+          advanceClock(250);
+          (doc.querySelector('.dialogue-box') as HTMLElement)?.click();
+        }
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
 });
