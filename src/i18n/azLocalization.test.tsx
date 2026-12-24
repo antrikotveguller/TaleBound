@@ -8,7 +8,7 @@ import {createDefaultAboutProfile} from '../data/aboutDefaults';
 import {createDefaultProject} from '../data/genreTemplates';
 import {getGuideSections} from '../data/guideContent';
 import {getLegalDocument} from '../data/legalContent';
-import {getLanguageDirection} from '../data/turkicLanguages';
+import {getLanguageDirection} from '../utils/gameLanguages';
 import {resolveExportRuntimeLabels} from '../utils/export/runtimeLabels';
 import {formatBytesTr, formatNumberTr, formatTimestampTr, resolveIntlLocale} from '../utils/formatters';
 import {BUILTIN_STAGE_LOCATIONS, getLocalizedLocationLabel} from '../utils/virtualFs';
@@ -68,14 +68,14 @@ describe('Complete Azerbaijani (az) localization', () => {
     document.documentElement.dir = 'ltr';
   });
 
-  it('covers 100% of tr.ts keys (1201 raw, 1181 translatable + 20 invariants) with identical placeholders and zero empties/extras', () => {
+  it('covers 100% of tr.ts keys (1248 raw, 1228 translatable + 20 invariants) with identical placeholders and zero empties/extras', () => {
     const trFlat = flattenLeaves(tr as unknown as TranslationTree);
     const azFlat = flattenLeaves(az);
     const rawKeys = getTotalUiKeys();
     const translatableKeys = getTranslatableCoreUiKeys();
 
-    expect(rawKeys.length).toBe(1201);
-    expect(translatableKeys.length).toBe(1181);
+    expect(rawKeys.length).toBe(1248);
+    expect(translatableKeys.length).toBe(1228);
     expect(Object.keys(azFlat).length).toBe(rawKeys.length);
 
     for (const key of rawKeys) {
@@ -92,7 +92,7 @@ describe('Complete Azerbaijani (az) localization', () => {
       expect(azFlat[inv.key]).toBe(inv.value);
     }
 
-    expect(translate('az', 'stepTheme.resetPreset')).toBe('Şablonun İlkin Vəziyyətinə Sıfırla');
+    expect(translate('az', 'stepTheme.heading')).toBe('Vizual Dizayn');
   });
 
   it('registers verified metadata (100% direct) and authentic Azerbaijani orthography', () => {
@@ -104,17 +104,17 @@ describe('Complete Azerbaijani (az) localization', () => {
     expect(meta.direction).toBe('ltr');
 
     const info = getUiLanguageVerificationInfo('az');
-    expect(info.totalCoreKeys).toBe(1201);
+    expect(info.totalCoreKeys).toBe(1248);
     expect(info.invariantKeys).toBe(20);
-    expect(info.totalTranslatableCoreKeys).toBe(1181);
-    expect(info.presentDirectKeys).toBe(1181);
+    expect(info.totalTranslatableCoreKeys).toBe(1228);
+    expect(info.presentDirectKeys).toBe(1228);
     expect(info.missingKeys).toBe(0);
     expect(info.emptyKeys).toBe(0);
     expect(info.invalidOrExtraKeys).toBe(0);
     expect(info.fallbackKeys).toBe(0);
     expect(info.verifiedCoveragePct).toBe(100);
     expect(info.status).toBe('verified');
-    expect(getTotalUnboundUiStrings('az')).toBe(206);
+    expect(getTotalUnboundUiStrings('az')).toBe(201);
 
     const azFlat = flattenLeaves(az);
     const allAzText = Object.values(azFlat).join('\n');
@@ -163,9 +163,9 @@ describe('Complete Azerbaijani (az) localization', () => {
     expect(azProject.mainMenu.gameTitle).toBe('');
 
     const guideAz = getGuideSections('az');
-    expect(guideAz).toHaveLength(4);
-    expect(guideAz.reduce((sum, sec) => sum + sec.cards.length, 0)).toBe(15);
-    expect(guideAz[0].title).toContain('Sürətli Başlanğıc');
+    expect(guideAz).toHaveLength(13);
+    expect(guideAz.reduce((sum, sec) => sum + sec.cards.length, 0)).toBeGreaterThanOrEqual(26);
+    expect(guideAz[0].title).toContain('TaleBound Haqqında');
 
     const aboutAz = createDefaultAboutProfile('az');
     expect(aboutAz.badge).toBe('TaleBound Yaradıcısı');

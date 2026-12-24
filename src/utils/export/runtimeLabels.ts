@@ -82,6 +82,7 @@ export interface ExportRuntimeLabels {
   importErrorVersion: string;
   importErrorTooLarge: string;
   importErrorScene: string;
+  saveOnlyInGame: string;
 }
 
 export const EXPORT_RUNTIME_LABELS: Record<string, ExportRuntimeLabels> = {
@@ -167,6 +168,7 @@ export const EXPORT_RUNTIME_LABELS: Record<string, ExportRuntimeLabels> = {
     importErrorVersion: 'Desteklenmeyen kayıt dosyası sürümü.',
     importErrorTooLarge: 'Kayıt dosyası izin verilen boyut sınırını aşıyor.',
     importErrorScene: 'Kayıt dosyasındaki sahne bu oyunda bulunamadı.',
+    saveOnlyInGame: 'Kayıt işlemi yalnızca oyun oynanırken yapılabilir.',
   },
   az: {
     defaultTitle: 'TaleBound Oyunu',
@@ -250,6 +252,7 @@ export const EXPORT_RUNTIME_LABELS: Record<string, ExportRuntimeLabels> = {
     importErrorVersion: 'Dəstəklənməyən yaddaş faylı versiyası.',
     importErrorTooLarge: 'Yaddaş faylı icazə verilən ölçü həddini aşır.',
     importErrorScene: 'Yaddaş faylındakı səhnə bu oyunda tapılmadı.',
+    saveOnlyInGame: 'Yadda saxlama yalnız oyun oynanılarkən mümkündür.',
   },
   en: {
     defaultTitle: 'TaleBound Game',
@@ -333,6 +336,7 @@ export const EXPORT_RUNTIME_LABELS: Record<string, ExportRuntimeLabels> = {
     importErrorVersion: 'Unsupported save format version.',
     importErrorTooLarge: 'Save file exceeds the maximum allowed size.',
     importErrorScene: 'The scene referenced by this save does not exist.',
+    saveOnlyInGame: 'You can save only while playing the game.',
   },
   es: {
     defaultTitle: 'Juego TaleBound',
@@ -416,6 +420,7 @@ export const EXPORT_RUNTIME_LABELS: Record<string, ExportRuntimeLabels> = {
     importErrorVersion: 'Versión de guardado no compatible.',
     importErrorTooLarge: 'El archivo supera el tamaño máximo permitido.',
     importErrorScene: 'La escena de este guardado no existe en el juego.',
+    saveOnlyInGame: 'Solo puedes guardar mientras juegas.',
   },
   fr: {
     defaultTitle: 'Jeu TaleBound',
@@ -499,6 +504,7 @@ export const EXPORT_RUNTIME_LABELS: Record<string, ExportRuntimeLabels> = {
     importErrorVersion: 'Version de sauvegarde non prise en charge.',
     importErrorTooLarge: 'Le fichier dépasse la taille maximale autorisée.',
     importErrorScene: 'La scène référencée n’existe pas dans ce jeu.',
+    saveOnlyInGame: 'La sauvegarde n’est disponible qu’en cours de partie.',
   },
   ja: {
     defaultTitle: 'TaleBound ゲーム',
@@ -582,6 +588,7 @@ export const EXPORT_RUNTIME_LABELS: Record<string, ExportRuntimeLabels> = {
     importErrorVersion: '未対応のセーブ形式バージョンです。',
     importErrorTooLarge: 'ファイルサイズが上限を超えています。',
     importErrorScene: '参照されているシーンが見つかりません。',
+    saveOnlyInGame: 'セーブはプレイ中のみ利用できます。',
   },
   ru: {
     defaultTitle: 'Игра TaleBound',
@@ -665,6 +672,7 @@ export const EXPORT_RUNTIME_LABELS: Record<string, ExportRuntimeLabels> = {
     importErrorVersion: 'Неподдерживаемая версия формата сохранения.',
     importErrorTooLarge: 'Файл превышает допустимый размер.',
     importErrorScene: 'Указанная сцена не найдена в этой игре.',
+    saveOnlyInGame: 'Сохранение доступно только во время игры.',
   },
 };
 

@@ -1,3 +1,5 @@
+import {LEGAL_DOCUMENTS_INTL} from './legalTranslations';
+
 export type LegalTabId =
   | 'terms'
   | 'disclaimer'
@@ -845,6 +847,10 @@ export function getLegalDocument(lang?: string): LegalDocumentBundle {
       preamble: LEGAL_PREAMBLE_AZ,
       tabSections: LEGAL_TAB_SECTIONS_AZ,
     };
+  }
+  const base = clean.split(/[-_]/)[0];
+  if (base === 'en' || base === 'es' || base === 'fr' || base === 'ja' || base === 'ru') {
+    return LEGAL_DOCUMENTS_INTL[base];
   }
   return {
     metadata: LEGAL_METADATA,

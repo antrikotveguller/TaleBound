@@ -8,6 +8,7 @@ import {
   type IconCropParams,
   renderCroppedIconFile,
 } from '../../utils/appIconCanvas';
+import {ColorPickerField} from '../ui/ColorPickerField';
 
 interface IconCropModalProps {
   isOpen: boolean;
@@ -278,11 +279,12 @@ export function IconCropModal({
                 </label>
               </div>
               {!isTransparent && (
-                <input
-                  type="color"
-                  value={/^#[0-9a-fA-F]{6}$/.test(params.backgroundColor) ? params.backgroundColor : defaultBgColor}
-                  onChange={(e) => setParams((p) => ({...p, backgroundColor: e.target.value}))}
-                  className="h-8 w-full cursor-pointer rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-1"
+                <ColorPickerField
+                  label={t('appIdentity.cropBgLabel')}
+                  value={params.backgroundColor}
+                  fallback={defaultBgColor}
+                  variant="full-width"
+                  onChange={(hex) => setParams((p) => ({...p, backgroundColor: hex}))}
                 />
               )}
             </div>

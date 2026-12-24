@@ -15,6 +15,7 @@ import {
   parseVnSaveSlots,
   resolveFallbackOverwriteSlot,
   resolveTextSpeedMs,
+  rewindDialogueLog,
   resolveVnGameId,
   validateAndParseSaveFile,
   VN_AUTO_SAVE_SLOT,
@@ -139,6 +140,17 @@ describe('vnPlayerEngine', () => {
       text: 'Merhaba dünya',
     });
     expect(log).toHaveLength(1);
+
+    const branched = appendDialogueLog(
+      [{id: '1', sceneId: 's1', speaker: 'Ela', text: 'Merhaba dünya', choiceTaken: 'Kapıyı Aç'}],
+      {id: '2', sceneId: 's2', speaker: 'Rehber', text: 'İçeri hoş geldin.'},
+    );
+    const rewoundExplicit = rewindDialogueLog(branched, 1);
+    expect(rewoundExplicit).toHaveLength(1);
+    expect(rewoundExplicit[0].choiceTaken).toBeUndefined();
+    const rewoundDefault = rewindDialogueLog(branched);
+    expect(rewoundDefault).toHaveLength(1);
+    expect(rewoundDefault[0].choiceTaken).toBeUndefined();
 
     const key = buildVnGameKey('Gece Vardiyası', 'scene_1');
     expect(buildVnSaveStorageKey(key).startsWith('talebound_vn_saves_')).toBe(true);

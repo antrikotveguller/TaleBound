@@ -2,6 +2,7 @@
   var booted = false;
   var firstError = null;
   var watchdogTimer = null;
+  var retriedScriptUrls = {};
 
   var COPY = {
     tr: {
@@ -294,6 +295,62 @@
     }
   }
 
+  function tryRetryFailedScript(target, rawUrl) {
+    if (!target || !rawUrl || !document.createElement) return false;
+    var parent = document.head || document.body || document.documentElement;
+    if (!parent || !parent.appendChild) return false;
+    var alreadyRetried = false;
+    try {
+      alreadyRetried = Boolean(
+        (target.getAttribute && target.getAttribute('data-tb-retry')) ||
+          retriedScriptUrls[rawUrl],
+      );
+    } catch (e) {
+      return false;
+    }
+    if (alreadyRetried) return false;
+
+    var retryUrl = '';
+    try {
+      var parsed = new URL(rawUrl, window.location.href);
+      if (parsed.origin !== window.location.origin) return false;
+      parsed.searchParams.set('tb-retry', String(Date.now()));
+      retryUrl = parsed.toString();
+    } catch (e) {
+      return false;
+    }
+
+    retriedScriptUrls[rawUrl] = true;
+    var scriptType = target.getAttribute ? target.getAttribute('type') : target.type;
+    var crossOrigin = target.getAttribute ? target.getAttribute('crossorigin') : target.crossOrigin;
+    var referrerPolicy = target.getAttribute
+      ? target.getAttribute('referrerpolicy')
+      : target.referrerPolicy;
+    var integrity = target.getAttribute ? target.getAttribute('integrity') : target.integrity;
+    var noModule = Boolean(target.noModule);
+
+    window.setTimeout(function () {
+      if (booted) return;
+      try {
+        var retryEl = document.createElement('script');
+        if (scriptType) retryEl.setAttribute('type', scriptType);
+        if (crossOrigin !== null && crossOrigin !== undefined && crossOrigin !== '') {
+          retryEl.setAttribute('crossorigin', crossOrigin);
+        }
+        if (referrerPolicy) retryEl.setAttribute('referrerpolicy', referrerPolicy);
+        if (integrity) retryEl.setAttribute('integrity', integrity);
+        if (noModule) retryEl.noModule = true;
+        retryEl.setAttribute('data-tb-retry', '1');
+        retryEl.setAttribute('data-tb-origin-url', rawUrl);
+        retryEl.src = retryUrl;
+        parent.appendChild(retryEl);
+      } catch (e) {
+        recordFatalBootError('Asset load failed (SCRIPT): ' + rawUrl, e);
+      }
+    }, 700);
+    return true;
+  }
+
   window.addEventListener(
     'error',
     function (event) {
@@ -305,7 +362,12 @@
         var url = target.src || target.href || '';
         // Ignore optional cross-origin fonts/icons; fail fast on same-origin JS or stylesheet load failure
         if ((tag === 'SCRIPT' || (tag === 'LINK' && (rel === 'stylesheet' || rel === 'modulepreload'))) && isSameOriginUrl(url)) {
-          recordFatalBootError('Asset load failed (' + tag + '): ' + url, event);
+          if (tag === 'SCRIPT' && tryRetryFailedScript(target, url)) {
+            return;
+          }
+          var displayUrl =
+            (target.getAttribute && target.getAttribute('data-tb-origin-url')) || url;
+          recordFatalBootError('Asset load failed (' + tag + '): ' + displayUrl, event);
         }
         return;
       }

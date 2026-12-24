@@ -14,7 +14,11 @@ import {
   terminateDitherWorker,
 } from './ditherCache';
 import {buildInlineDitherWorkerSource} from './ditherKernelScript';
-import {buildExportCspContent, isSafeRuntimeMediaUrl} from './exportSecurity';
+import {
+  buildExportCspContent,
+  isSafeRuntimeMediaUrl,
+  MAX_RUNTIME_MEDIA_DATA_URI_LENGTH,
+} from './exportSecurity';
 import {buildStandaloneGameHtml} from './gameExporter';
 import {dataUrlToBlob} from '../db/indexedDb';
 
@@ -71,6 +75,9 @@ describe('Phase 3 application security hardening', () => {
     expect(isSafeRuntimeMediaUrl('blob:null/sandbox-id', 'image')).toBe(true);
     expect(isSafeRuntimeMediaUrl(VALID_PNG_DATA_URL, 'image')).toBe(true);
     expect(isSafeRuntimeMediaUrl('assets/safe_bg.png', 'image')).toBe(true);
+
+    const oversizedDataUri = `data:image/png;base64,${'A'.repeat(MAX_RUNTIME_MEDIA_DATA_URI_LENGTH)}`;
+    expect(isSafeRuntimeMediaUrl(oversizedDataUri, 'image')).toBe(false);
   });
 
   it('blocks SVG/HTML payloads and spoofed MIME signatures in media verification and dataUrlToBlob', async () => {

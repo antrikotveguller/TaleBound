@@ -175,6 +175,12 @@ export interface MenuTranslation {
   gameTitle?: string;
   gameSubtitle?: string;
   startButtonText?: string;
+  continueButtonText?: string;
+  newGameButtonText?: string;
+  loadButtonText?: string;
+  saveButtonText?: string;
+  galleryButtonText?: string;
+  exitButtonText?: string;
   settingsButtonText?: string;
   creditsButtonText?: string;
   creditsTitle?: string;
@@ -220,6 +226,7 @@ export type MenuElementAction =
   | 'continue'
   | 'new-game'
   | 'load'
+  | 'save'
   | 'settings'
   | 'gallery'
   | 'about'
@@ -282,6 +289,7 @@ export interface MainMenuSettings {
   newGameButtonText?: string;
   showLoadButton?: boolean;
   loadButtonText?: string;
+  saveButtonText?: string;
   showGalleryButton?: boolean;
   galleryButtonText?: string;
   showExitButton?: boolean;

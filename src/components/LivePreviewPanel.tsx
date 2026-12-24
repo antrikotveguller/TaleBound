@@ -21,11 +21,10 @@ import {useFullscreen} from '../hooks/useFullscreen';
 import {useProcessedVisual} from '../hooks/useProcessedVisual';
 import {useSplitDrag} from '../hooks/useSplitDrag';
 import {useTypewriter} from '../hooks/useTypewriter';
-import {getLanguageDirection} from '../data/turkicLanguages';
+import {getLanguageDirection} from '../utils/gameLanguages';
 import {useI18n} from '../i18n/I18nContext';
 import {
   AssetMeta,
-  GameResolutionId,
   PlayerAudioSettings,
   SceneItem,
   StageLocation,
@@ -36,7 +35,6 @@ import {isVisualEffectActive} from '../utils/ditherCatalog';
 import {hexToRgba} from '../utils/formatters';
 import {getAllGameLanguages, resolveMainMenuTexts} from '../utils/gameLanguages';
 import {
-  GAME_RESOLUTIONS,
   getResolutionSpec,
   getStageTypographyMetrics,
 } from '../utils/resolution';
@@ -60,7 +58,6 @@ interface LivePreviewPanelProps {
   motionTestRunId: number;
   compareState?: EffectCompareState;
   onChangeCompareState?: (patch: Partial<EffectCompareState>) => void;
-  onChangeResolution?: (resolution: GameResolutionId) => void;
   onUpdateAudioSettings?: (patch: Partial<PlayerAudioSettings>) => void;
   onSetScenePoint: (
     sceneId: string,
@@ -160,7 +157,6 @@ export function LivePreviewPanel({
   motionTestRunId,
   compareState,
   onChangeCompareState,
-  onChangeResolution,
   onUpdateAudioSettings,
   onSetScenePoint,
   onClearPickTarget,
@@ -545,7 +541,7 @@ export function LivePreviewPanel({
           </div>
           <p className="mt-0.5 text-xs text-[var(--ui-text-muted)]">
             {previewMode === 'theme'
-              ? t('preview.subtitleTheme', {genre: t(`genres.${theme.genreId}.name`)})
+              ? t('preview.subtitleTheme')
               : previewMode === 'menu'
                 ? t('preview.subtitleMenu')
                 : selectedScene
@@ -557,21 +553,6 @@ export function LivePreviewPanel({
         </div>
 
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          {onChangeResolution && (
-            <select
-              aria-label={t('resolution.quickLabel')}
-              value={project.resolution}
-              onChange={(e) => onChangeResolution(e.target.value as GameResolutionId)}
-              className="min-w-0 max-w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2 py-1.5 text-[11px] font-medium text-[var(--ui-text)] focus:border-[var(--ui-accent)] focus:outline-none"
-            >
-              {GAME_RESOLUTIONS.map((res) => (
-                <option key={res.id} value={res.id}>
-                  {res.width}×{res.height} ({res.aspectRatioLabel})
-                </option>
-              ))}
-            </select>
-          )}
-
           <div
             role="tablist"
             aria-label={t('preview.modeAria')}

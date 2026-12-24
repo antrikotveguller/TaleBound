@@ -199,6 +199,15 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
               state.pendingOverwriteSlot = null;
               state.activeModal = 'load';
               render();
+            } else if (action === 'save') {
+              if (state.screen === 'playing') {
+                state.importError = '';
+                state.pendingOverwriteSlot = null;
+                state.activeModal = 'save';
+                render();
+              } else {
+                tbShowToast(L.saveOnlyInGame || L.saveBtn);
+              }
             } else if (action === 'gallery') {
               state.activeModal = 'gallery';
               render();
@@ -209,22 +218,23 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
               state.screen = 'credits';
               render();
             } else if (action === 'quit') {
-              tbShowToast(mainMenu.exitButtonText || L.exitBtn || 'Exit');
+              tbShowToast(resolvedMenu.exitButtonText || L.exitBtn || 'Exit');
             }
           }
 
           function tbResolveMenuElementLabel(el) {
-            if (el.label && String(el.label).trim()) return String(el.label).trim();
+            if (el.kind === 'custom' && el.label && String(el.label).trim()) return String(el.label).trim();
             if (el.kind === 'title') return (resolvedMenu.gameTitle || '').trim();
             if (el.kind === 'subtitle') return (resolvedMenu.gameSubtitle || '').trim();
             if (el.kind === 'play') return (resolvedMenu.startButtonText || '').trim() || L.defaultStartBtn;
-            if (el.kind === 'continue') return (mainMenu.continueButtonText || '').trim() || L.continueBtn || 'Continue';
-            if (el.kind === 'new-game') return (mainMenu.newGameButtonText || '').trim() || L.newGameBtn || 'New Game';
-            if (el.kind === 'load') return (mainMenu.loadButtonText || '').trim() || L.loadBtn;
-            if (el.kind === 'gallery') return (mainMenu.galleryButtonText || '').trim() || L.galleryBtn || 'Gallery';
+            if (el.kind === 'continue') return (resolvedMenu.continueButtonText || '').trim() || L.continueBtn || 'Continue';
+            if (el.kind === 'new-game') return (resolvedMenu.newGameButtonText || '').trim() || L.newGameBtn || 'New Game';
+            if (el.kind === 'load') return (resolvedMenu.loadButtonText || '').trim() || L.loadBtn;
+            if (el.kind === 'save') return (resolvedMenu.saveButtonText || '').trim() || L.saveBtn;
+            if (el.kind === 'gallery') return (resolvedMenu.galleryButtonText || '').trim() || L.galleryBtn || 'Gallery';
             if (el.kind === 'settings') return (resolvedMenu.settingsButtonText || '').trim() || L.defaultSettingsBtn;
             if (el.kind === 'about') return (resolvedMenu.creditsButtonText || '').trim() || L.defaultCreditsBtn;
-            if (el.kind === 'quit') return (mainMenu.exitButtonText || '').trim() || L.exitBtn || 'Exit';
+            if (el.kind === 'quit') return (resolvedMenu.exitButtonText || '').trim() || L.exitBtn || 'Exit';
             return el.label || '';
           }
 
@@ -386,25 +396,25 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           });
 
           if (mainMenu.showContinueButton !== false) {
-            appendMenuBtn((mainMenu.continueButtonText || '').trim() || L.continueBtn || 'Continue', false, !hasSaves, 'menu-continue-btn', function () {
+            appendMenuBtn((resolvedMenu.continueButtonText || '').trim() || L.continueBtn || 'Continue', false, !hasSaves, 'menu-continue-btn', function () {
               tbTriggerMenuAction('continue');
             });
           }
 
           if (mainMenu.showNewGameButton) {
-            appendMenuBtn((mainMenu.newGameButtonText || '').trim() || L.newGameBtn || 'New Game', false, false, 'menu-newgame-btn', function () {
+            appendMenuBtn((resolvedMenu.newGameButtonText || '').trim() || L.newGameBtn || 'New Game', false, false, 'menu-newgame-btn', function () {
               tbTriggerMenuAction('new-game');
             });
           }
 
           if (mainMenu.showLoadButton !== false) {
-            appendMenuBtn((mainMenu.loadButtonText || '').trim() || L.loadBtn, false, false, 'menu-load-btn', function () {
+            appendMenuBtn((resolvedMenu.loadButtonText || '').trim() || L.loadBtn, false, false, 'menu-load-btn', function () {
               tbTriggerMenuAction('load');
             });
           }
 
           if (mainMenu.showGalleryButton) {
-            appendMenuBtn((mainMenu.galleryButtonText || '').trim() || L.galleryBtn || 'Gallery', false, false, 'menu-gallery-btn', function () {
+            appendMenuBtn((resolvedMenu.galleryButtonText || '').trim() || L.galleryBtn || 'Gallery', false, false, 'menu-gallery-btn', function () {
               tbTriggerMenuAction('gallery');
             });
           }
@@ -422,7 +432,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           }
 
           if (mainMenu.showExitButton) {
-            appendMenuBtn((mainMenu.exitButtonText || '').trim() || L.exitBtn || 'Exit', false, false, 'menu-exit-btn', function () {
+            appendMenuBtn((resolvedMenu.exitButtonText || '').trim() || L.exitBtn || 'Exit', false, false, 'menu-exit-btn', function () {
               tbTriggerMenuAction('quit');
             });
           }
@@ -523,6 +533,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
               syncAudio(mainMenu.musicAssetId || null);
             }
             syncSettingsAudioControls();
+            tbSavePrefs();
           };
           muteRow.appendChild(sMuteBtn);
           sList.appendChild(muteRow);
@@ -567,6 +578,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
               bgm.pause();
             }
             syncSettingsAudioControls();
+            tbSavePrefs();
           };
           volRow.appendChild(volRange);
           sList.appendChild(volRow);
@@ -1766,6 +1778,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
             bgm.volume = val / 100;
             bgm.muted = state.muted;
             inVolLbl.textContent = L.volumeLabel + ': ' + (state.muted ? 0 : state.volumePct) + '%';
+            tbSavePrefs();
           };
           inVolRow.appendChild(inVolRange);
           body.appendChild(inVolRow);

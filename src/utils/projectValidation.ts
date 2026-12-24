@@ -163,6 +163,12 @@ const MENU_TRANSLATION_FIELDS: (keyof MenuTranslation)[] = [
   'gameTitle',
   'gameSubtitle',
   'startButtonText',
+  'continueButtonText',
+  'newGameButtonText',
+  'loadButtonText',
+  'saveButtonText',
+  'galleryButtonText',
+  'exitButtonText',
   'settingsButtonText',
   'creditsButtonText',
   'creditsTitle',
@@ -1111,6 +1117,8 @@ export function validateProject(
         typeof rawMenu?.showLoadButton === 'boolean' ? rawMenu.showLoadButton : undefined,
       loadButtonText:
         typeof rawMenu?.loadButtonText === 'string' ? rawMenu.loadButtonText.slice(0, 80) : undefined,
+      saveButtonText:
+        typeof rawMenu?.saveButtonText === 'string' ? rawMenu.saveButtonText.slice(0, 80) : undefined,
       showGalleryButton:
         typeof rawMenu?.showGalleryButton === 'boolean' ? rawMenu.showGalleryButton : undefined,
       galleryButtonText:

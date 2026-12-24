@@ -1,6 +1,6 @@
 import {useEffect, useRef} from 'react';
 import {Play, Square} from 'lucide-react';
-import {getLanguageDirection} from '../../data/turkicLanguages';
+import {getLanguageDirection} from '../../utils/gameLanguages';
 import {useI18n} from '../../i18n/I18nContext';
 import {
   AssetMeta,
@@ -18,7 +18,7 @@ import {
   VisualEffectScope,
   VisualEffectTarget,
 } from '../../types/project';
-import {GAME_RESOLUTIONS} from '../../utils/resolution';
+import {getResolutionSpec} from '../../utils/resolution';
 import {unlockTypewriterAudio} from '../../utils/typewriterAudio';
 import {EffectCompareState} from '../DitherLabPanel';
 import {SceneBranchingPanel} from './scene/SceneBranchingPanel';
@@ -50,7 +50,6 @@ interface StepSceneEditorProps {
   isMotionTesting: boolean;
   compareState: EffectCompareState;
   onChangeCompareState: (patch: Partial<EffectCompareState>) => void;
-  onChangeResolution: (resolution: GameResolutionId) => void;
   onSetLanguageSwitcherLayout: (layout: LanguageSwitcherLayout) => void;
   onAddAdditionalLanguage: (code: string, name: string) => boolean;
   onRemoveAdditionalLanguage: (code: string) => void;
@@ -117,7 +116,6 @@ export function StepSceneEditor({
   isMotionTesting,
   compareState,
   onChangeCompareState,
-  onChangeResolution,
   onSetLanguageSwitcherLayout,
   onAddAdditionalLanguage,
   onRemoveAdditionalLanguage,
@@ -179,25 +177,17 @@ export function StepSceneEditor({
           <p className="mt-1 text-sm text-[var(--ui-text-muted)]">{t('stepScene.subheading')}</p>
         </div>
 
-        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 py-1.5 sm:w-auto sm:flex-nowrap">
-          <label
-            htmlFor="scene-editor-resolution"
-            className="shrink-0 text-[11px] font-medium text-[var(--ui-text-muted)] whitespace-nowrap"
-          >
+        <div
+          data-testid="scene-resolution-readonly"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 py-1.5 text-[11px]"
+        >
+          <span className="font-medium text-[var(--ui-text-muted)]">
             {t('resolution.quickLabel')}
-          </label>
-          <select
-            id="scene-editor-resolution"
-            value={resolution}
-            onChange={(e) => onChangeResolution(e.target.value as GameResolutionId)}
-            className="min-w-0 max-w-full flex-1 rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2 py-1 text-xs font-medium text-[var(--ui-text)] focus:border-[var(--ui-accent)] focus:outline-none sm:flex-initial"
-          >
-            {GAME_RESOLUTIONS.map((res) => (
-              <option key={res.id} value={res.id}>
-                {t(`resolution.presets.${res.id}`)}
-              </option>
-            ))}
-          </select>
+          </span>
+          <span className="font-studio-mono font-semibold text-[var(--ui-accent-fg)] tabular-nums">
+            {getResolutionSpec(resolution).width}×{getResolutionSpec(resolution).height} ·{' '}
+            {getResolutionSpec(resolution).aspectRatioLabel}
+          </span>
         </div>
       </div>
 

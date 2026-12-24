@@ -5,6 +5,7 @@ import {buildPwaGamePackage} from '../gameExporter';
 import {buildStandaloneGameHtml} from './htmlBuilder';
 import {createDefaultPwaExportConfig} from './pwaBuilder';
 import {buildProceduralFallbackPngBytes} from './pwaIcons';
+import {createDefaultAppIdentity} from '../appIdentity';
 
 function makeValidWavBlob(durationSec = 0.25): Blob {
   const sampleRate = 8000;
@@ -63,8 +64,11 @@ describe('PWA Export Engine (buildPwaGamePackage)', () => {
     project.scenes[0].backgroundAssetId = 'asset_bg_1';
     project.scenes[0].musicMode = 'custom';
     project.scenes[0].musicAssetId = 'asset_bgm_1';
+    project.appIdentity = project.appIdentity ?? createDefaultAppIdentity(project);
+    project.appIdentity.icons.splashImage = 'asset_splash_1';
 
     const bgRec = makePngRecord('asset_bg_1', 'island.png', 64, 'hash_bg_1');
+    const splashRec = makePngRecord('asset_splash_1', 'splash.png', 128, 'hash_splash_1');
     const wavBlob = makeValidWavBlob(0.25);
     const audioRec: AssetRecord = {
       assetId: 'asset_bgm_1',
@@ -79,6 +83,7 @@ describe('PWA Export Engine (buildPwaGamePackage)', () => {
     };
     const store = new Map<string, AssetRecord>([
       [bgRec.assetId, bgRec],
+      [splashRec.assetId, splashRec],
       [audioRec.assetId, audioRec],
     ]);
 
@@ -113,6 +118,7 @@ describe('PWA Export Engine (buildPwaGamePackage)', () => {
     expect(result.files).toContain('manifest.webmanifest');
     expect(result.files).toContain('sw.js');
     expect(result.files).toContain('offline.html');
+    expect(result.files).toContain('_headers');
     expect(result.files).toContain('README.txt');
     expect(result.files).toContain('assets/icons/favicon-16x16.png');
     expect(result.files).toContain('assets/icons/favicon-32x32.png');
@@ -121,11 +127,19 @@ describe('PWA Export Engine (buildPwaGamePackage)', () => {
     expect(result.files).toContain('assets/icons/icon-192.png');
     expect(result.files).toContain('assets/icons/icon-512.png');
     expect(result.files).toContain('assets/icons/icon-maskable-512.png');
+    expect(result.files).toContain('assets/icons/splash-screen.png');
     expect(result.files.some((f) => f.startsWith('assets/images/'))).toBe(true);
     expect(result.files.some((f) => f.startsWith('assets/audio/'))).toBe(true);
-    // No unused fonts or splash screen when not uploaded
+    // No unused fonts when not uploaded
     expect(result.files.some((f) => f.startsWith('assets/fonts/'))).toBe(false);
-    expect(result.files.some((f) => f.includes('splash-screen'))).toBe(false);
+
+    const headersTxt = await result.zip.file(`${root}/_headers`)!.async('string');
+    expect(headersTxt).toContain('application/manifest+json');
+
+    const offlineHtml = await result.zip.file(`${root}/offline.html`)!.async('string');
+    expect(offlineHtml).toContain('http-equiv="Content-Security-Policy"');
+    expect(offlineHtml).toContain('sha256-');
+    expect(offlineHtml).not.toMatch(/\sstyle="/i);
 
     const html = await result.zip.file(`${root}/index.html`)!.async('string');
     expect(html).toContain("worker-src 'self'");
@@ -133,6 +147,7 @@ describe('PWA Export Engine (buildPwaGamePackage)', () => {
     expect(html).toContain('rel="manifest" href="./manifest.webmanifest"');
     expect(html).toContain('assets/icons/favicon-32x32.png');
     expect(html).toContain('assets/icons/apple-touch-icon.png');
+    expect(html).toContain('rel="apple-touch-startup-image" href="./assets/icons/splash-screen.png"');
     expect(html).toContain('<script defer src="./pwa-client.js"></script>');
     expect(html).toContain('viewport-fit=cover');
 
@@ -202,5 +217,9 @@ describe('PWA Export Engine (buildPwaGamePackage)', () => {
     const singleHtml = buildStandaloneGameHtml(project, {}, '', {}, {mode: 'single-html'});
     expect(singleHtml).toContain("worker-src 'none'");
     expect(singleHtml).not.toContain('pwa-client.js');
+
+    // SEC-06: sw.js verifies event.source before honoring SKIP_WAITING
+    const swText = await result.zip.file(`${result.rootFolderName}/sw.js`)!.async('string');
+    expect(swText).toContain('if (!event || !event.source) return;');
   });
 });

@@ -1,7 +1,7 @@
 import {useRef, useState} from 'react';
 import {AlertTriangle, GitBranch, Plus, SlidersHorizontal, Trash2} from 'lucide-react';
 import {createLocalId} from '../../../data/genreTemplates';
-import {getLanguageDirection} from '../../../data/turkicLanguages';
+import {getLanguageDirection} from '../../../utils/gameLanguages';
 import {useI18n} from '../../../i18n/I18nContext';
 import {
   CustomGameLanguage,

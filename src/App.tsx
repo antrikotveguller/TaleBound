@@ -247,7 +247,6 @@ export default function App() {
     updateAudioSettings,
     setResolution,
     updateTheme,
-    replaceTheme,
     updateMainMenu,
     updateMainMenuTranslation,
     updateMediaSettings,
@@ -762,8 +761,9 @@ export default function App() {
                 {project.currentStep === 1 && (
                   <StepThemeEditor
                     theme={project.theme}
-                    onSelectGenre={replaceTheme}
+                    resolution={project.resolution}
                     onUpdateTheme={updateTheme}
+                    onChangeResolution={setResolution}
                   />
                 )}
 
@@ -788,7 +788,6 @@ export default function App() {
                       onUpdateMainMenu={updateMainMenu}
                       onUpdateMainMenuTranslation={updateMainMenuTranslation}
                       onChangeGameLanguage={setGameLanguage}
-                      onChangeResolution={setResolution}
                       onUploadAsset={uploadMediaAsset}
                       onUploadAssetToPool={uploadAssetToPool}
                       onTogglePixelArt={toggleAssetPixelArt}
@@ -815,7 +814,6 @@ export default function App() {
                       isMotionTesting={isMotionTesting}
                       compareState={effectCompare}
                       onChangeCompareState={handleChangeEffectCompare}
-                      onChangeResolution={setResolution}
                       onSetLanguageSwitcherLayout={setLanguageSwitcherLayout}
                       onAddAdditionalLanguage={addAdditionalLanguage}
                       onRemoveAdditionalLanguage={removeAdditionalLanguage}
@@ -874,7 +872,6 @@ export default function App() {
                       onChangePreferredExportMode={setPreferredExportMode}
                       onUpdatePwaConfig={updatePwaConfig}
                       onChangeGameLanguage={setGameLanguage}
-                      onChangeResolution={setResolution}
                       onNotify={showNotice}
                     />
                   )}
@@ -942,7 +939,6 @@ export default function App() {
                     motionTestRunId={motionTestRunId}
                     compareState={effectCompare}
                     onChangeCompareState={handleChangeEffectCompare}
-                    onChangeResolution={setResolution}
                     onUpdateAudioSettings={updateAudioSettings}
                     onSetScenePoint={handleSetScenePoint}
                     onClearPickTarget={() => setPointPickTarget(null)}
@@ -1009,7 +1005,6 @@ export default function App() {
                       motionTestRunId={motionTestRunId}
                       compareState={effectCompare}
                       onChangeCompareState={handleChangeEffectCompare}
-                      onChangeResolution={setResolution}
                       onUpdateAudioSettings={updateAudioSettings}
                       onSetScenePoint={handleSetScenePoint}
                       onClearPickTarget={() => setPointPickTarget(null)}

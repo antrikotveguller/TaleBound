@@ -4,7 +4,7 @@ import {
   TextDirection,
   UiVerificationStatus,
   WritingScriptCode,
-} from '../data/turkicLanguages';
+} from '../utils/gameLanguages';
 import {CoreUiLanguageCode, UiLanguageCode} from '../types/project';
 import {resolveIntlLocale} from '../utils/formatters';
 import {az} from './az';

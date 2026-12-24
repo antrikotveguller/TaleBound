@@ -10,7 +10,7 @@ import {usePointerDrag} from '../hooks/usePointerDrag';
 import {useProcessedVisual} from '../hooks/useProcessedVisual';
 import {useSplitDrag} from '../hooks/useSplitDrag';
 import {useTypewriter} from '../hooks/useTypewriter';
-import {getLanguageDirection} from '../data/turkicLanguages';
+import {getLanguageDirection} from '../utils/gameLanguages';
 import {useI18n} from '../i18n/I18nContext';
 import {
   AssetMeta,

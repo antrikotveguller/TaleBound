@@ -15,6 +15,7 @@ import {
 import {useBufferedRange} from '../hooks/useBufferedRange';
 import {useI18n} from '../i18n/I18nContext';
 import {ErrorBoundary} from './ErrorBoundary';
+import {ColorPickerField} from './ui/ColorPickerField';
 import {
   DitherAlgorithm,
   DitherPaletteId,
@@ -495,12 +496,12 @@ function DitherLabPanelInner({
                 >
                   {t('dither.inkColorLabel')}
                 </label>
-                <input
+                <ColorPickerField
                   id={`${idPrefix}-ink`}
-                  type="color"
+                  label={t('dither.inkColorLabel')}
                   value={current.inkColor}
-                  onChange={(e) => updateSingle({inkColor: e.target.value.toUpperCase()})}
-                  className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
+                  variant="swatch-only"
+                  onChange={(hex) => updateSingle({inkColor: hex})}
                 />
               </div>
               <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 py-1.5">
@@ -510,12 +511,12 @@ function DitherLabPanelInner({
                 >
                   {t('dither.paperColorLabel')}
                 </label>
-                <input
+                <ColorPickerField
                   id={`${idPrefix}-paper`}
-                  type="color"
+                  label={t('dither.paperColorLabel')}
                   value={current.paperColor}
-                  onChange={(e) => updateSingle({paperColor: e.target.value.toUpperCase()})}
-                  className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
+                  variant="swatch-only"
+                  onChange={(hex) => updateSingle({paperColor: hex})}
                 />
               </div>
             </div>
@@ -554,16 +555,15 @@ function DitherLabPanelInner({
                     key={`${idx}-${hex}`}
                     className="flex items-center gap-1 rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] px-1 py-0.5"
                   >
-                    <input
-                      type="color"
+                    <ColorPickerField
+                      label={`${t('dither.customPaletteLabel')} #${idx + 1}`}
                       value={hex}
-                      aria-label={`${t('dither.customPaletteLabel')} #${idx + 1}`}
-                      onChange={(e) => {
+                      variant="swatch-only"
+                      onChange={(nextHex) => {
                         const next = [...current.customPalette];
-                        next[idx] = e.target.value.toUpperCase();
+                        next[idx] = nextHex;
                         updateSingle({customPalette: next});
                       }}
-                      className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent p-0"
                     />
                     {current.customPalette.length > 2 && (
                       <button

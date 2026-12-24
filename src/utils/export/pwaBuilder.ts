@@ -16,7 +16,11 @@ import {
   normalizeAppHexColor,
   pickReadableForeground,
 } from '../appIdentity';
-import {sanitizeUnicodeDownloadName} from '../exportSecurity';
+import {
+  buildExportCspContent,
+  computeCspSha256Source,
+  sanitizeUnicodeDownloadName,
+} from '../exportSecurity';
 import {buildVnGameKey} from '../vnPlayerEngine';
 
 export interface PwaIconAssetEntry {
@@ -338,7 +342,7 @@ export interface PwaSwClientLabels {
   closeBtn: string;
 }
 
-export function resolvePwaUiLabels(lang: string): PwaSwClientLabels {
+function resolvePwaUiLabels(lang: string): PwaSwClientLabels {
   const code = (lang || 'en').toLowerCase().split('-')[0];
   if (code === 'tr') {
     return {
@@ -420,18 +424,14 @@ export function buildPwaOfflineHtml(params: {
             home: 'Return to Game',
           };
 
-  const iconTag = params.iconRelPath
-    ? `<img src="./${escapeHtmlText(params.iconRelPath)}" alt="" width="88" height="88" style="border-radius:20px;display:block;margin:0 auto 20px;object-fit:cover;" />`
+  const safeIconRel = params.iconRelPath
+    ? normalizeRelativePwaPath(params.iconRelPath, '').replace(/^\.\//, '')
+    : '';
+  const iconTag = safeIconRel
+    ? `<img class="offline-icon" src="./${escapeHtmlText(safeIconRel)}" alt="" width="88" height="88" />`
     : '';
 
-  return `<!doctype html>
-<html lang="${escapeHtmlText(params.lang || 'en')}">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="${safeTheme}" />
-  <title>${safeTitle} — ${escapeHtmlText(copy.heading)}</title>
-  <style>
+  const styleBody = `
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
       margin: 0;
@@ -452,6 +452,12 @@ export function buildPwaOfflineHtml(params: {
       background: rgba(255,255,255,0.05);
       border-radius: 20px;
       padding: 32px 24px;
+    }
+    .offline-icon {
+      border-radius: 20px;
+      display: block;
+      margin: 0 auto 20px;
+      object-fit: cover;
     }
     h1 { margin: 0 0 8px; font-size: 22px; }
     .game { margin: 0 0 14px; opacity: 0.72; font-size: 13px; }
@@ -474,7 +480,19 @@ export function buildPwaOfflineHtml(params: {
       color: ${fg};
       border-color: rgba(255,255,255,0.28);
     }
-  </style>
+  `;
+  const styleSha = computeCspSha256Source(styleBody);
+  const offlineCsp = `default-src 'none'; style-src ${styleSha}; img-src 'self'; base-uri 'none'; form-action 'none'`;
+
+  return `<!doctype html>
+<html lang="${escapeHtmlText(params.lang || 'en')}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="${escapeHtmlText(offlineCsp)}" />
+  <meta name="theme-color" content="${safeTheme}" />
+  <title>${safeTitle} — ${escapeHtmlText(copy.heading)}</title>
+  <style>${styleBody}</style>
 </head>
 <body>
   <main class="card">
@@ -489,6 +507,36 @@ export function buildPwaOfflineHtml(params: {
   </main>
 </body>
 </html>`;
+}
+
+export function buildPwaHostingHeaders(params: {allowGoogleFonts: boolean}): string {
+  const cspContent = buildExportCspContent({
+    mode: 'pwa-package',
+    allowGoogleFonts: params.allowGoogleFonts,
+  });
+  return `# Static hosting headers for TaleBound PWA export (Cloudflare Pages / Netlify)
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: ${cspContent}
+
+/*.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
+  Cache-Control: no-cache, must-revalidate
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
+  Cache-Control: no-cache, must-revalidate
+
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/index.html
+  Cache-Control: no-cache, must-revalidate
+`;
 }
 
 export function buildPwaServiceWorkerScript(params: {
@@ -646,6 +694,7 @@ self.addEventListener('activate', function (event) {
 });
 
 self.addEventListener('message', function (event) {
+  if (!event || !event.source) return;
   if (!event.data || typeof event.data !== 'object') return;
   if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
@@ -1124,6 +1173,7 @@ export function buildPwaReadmeTxt(params: {
     `├── runtime.js`,
     `├── pwa-client.js`,
     `├── manifest.webmanifest`,
+    `├── _headers`,
     `├── sw.js`,
     ...(hasOfflinePage ? [`├── offline.html`] : []),
     `├── assets/`,

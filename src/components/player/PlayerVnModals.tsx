@@ -13,7 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import {getLanguageDirection} from '../../data/turkicLanguages';
+import {getLanguageDirection} from '../../utils/gameLanguages';
 import {useI18n} from '../../i18n/I18nContext';
 import {ThemeSettings} from '../../types/project';
 import {getDialogueBoxCss} from '../../utils/dialogueBoxStyle';

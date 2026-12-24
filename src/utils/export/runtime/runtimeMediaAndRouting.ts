@@ -164,19 +164,36 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
 
       function tbLoadPrefs() {
         var raw = tbStorageGet(VN_PREFS_KEY);
-        var out = { textSpeedPreset: 'scene' };
+        var out = {
+          textSpeedPreset: 'scene',
+          hasAudioPrefs: false,
+          volumePct: initVolume,
+          muted: Boolean(initAudio.muted)
+        };
         if (!raw) return out;
         try {
           var p = JSON.parse(raw);
           if (p && (p.textSpeedPreset === 'scene' || p.textSpeedPreset === 'slow' || p.textSpeedPreset === 'medium' || p.textSpeedPreset === 'fast' || p.textSpeedPreset === 'instant')) {
             out.textSpeedPreset = p.textSpeedPreset;
           }
+          if (p && typeof p.volumePct === 'number' && isFinite(p.volumePct)) {
+            out.volumePct = Math.max(0, Math.min(100, Math.round(p.volumePct)));
+            out.hasAudioPrefs = true;
+          }
+          if (p && typeof p.muted === 'boolean') {
+            out.muted = p.muted;
+            out.hasAudioPrefs = true;
+          }
         } catch (e) {}
         return out;
       }
 
       function tbSavePrefs() {
-        tbStorageSet(VN_PREFS_KEY, JSON.stringify({ textSpeedPreset: state.textSpeedPreset }));
+        tbStorageSet(VN_PREFS_KEY, JSON.stringify({
+          textSpeedPreset: state.textSpeedPreset,
+          volumePct: state.volumePct,
+          muted: Boolean(state.muted)
+        }));
       }
 
       function tbMirrorSavesToIdb(slotsMap) {
@@ -203,13 +220,72 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         } catch (e) {}
       }
 
+      function tbSanitizeSaveSlotItem(slotNum, rawItem) {
+        if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
+        var rawIdx = typeof rawItem.sceneIndex === 'number' ? rawItem.sceneIndex : Number(rawItem.sceneIndex);
+        if (!isFinite(rawIdx) || rawIdx < 0) return null;
+        var maxIdx = Math.max(0, scenes.length - 1);
+        var sceneIndex = Math.min(maxIdx, Math.max(0, Math.floor(rawIdx)));
+
+        var rawHistory = Array.isArray(rawItem.history) ? rawItem.history.slice(-100) : [];
+        var cleanHistory = [];
+        for (var hi = 0; hi < rawHistory.length; hi++) {
+          var h = rawHistory[hi];
+          if (!h || typeof h !== 'object' || Array.isArray(h)) continue;
+          var hIdx = typeof h.sceneIndex === 'number' ? h.sceneIndex : Number(h.sceneIndex);
+          if (!isFinite(hIdx) || hIdx < 0) continue;
+          var cleanHistEntry = {
+            sceneIndex: Math.min(maxIdx, Math.max(0, Math.floor(hIdx))),
+            audioAssetId: typeof h.audioAssetId === 'string' ? h.audioAssetId.slice(0, 160) : null,
+            variables: tbSanitizeVars(h.variables),
+          };
+          if (typeof h.dialogueLogLength === 'number' && isFinite(h.dialogueLogLength) && h.dialogueLogLength >= 0) {
+            cleanHistEntry.dialogueLogLength = Math.min(VN_MAX_LOG, Math.floor(h.dialogueLogLength));
+          }
+          cleanHistory.push(cleanHistEntry);
+        }
+
+        var rawLog = Array.isArray(rawItem.dialogueLog) ? rawItem.dialogueLog.slice(-VN_MAX_LOG) : [];
+        var cleanLog = [];
+        for (var li = 0; li < rawLog.length; li++) {
+          var entry = rawLog[li];
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+          var cleanEntry = {
+            sceneId: typeof entry.sceneId === 'string' ? entry.sceneId.slice(0, 160) : '',
+            speaker: typeof entry.speaker === 'string' ? entry.speaker.slice(0, 120) : '',
+            text: typeof entry.text === 'string' ? entry.text.slice(0, 4000) : '',
+          };
+          if (typeof entry.choiceTaken === 'string' && entry.choiceTaken) {
+            cleanEntry.choiceTaken = entry.choiceTaken.slice(0, 300);
+          }
+          cleanLog.push(cleanEntry);
+        }
+
+        return {
+          slot: slotNum,
+          sceneIndex: sceneIndex,
+          sceneId: typeof rawItem.sceneId === 'string' ? rawItem.sceneId.slice(0, 160) : '',
+          speaker: typeof rawItem.speaker === 'string' ? rawItem.speaker.slice(0, 120) : '',
+          excerpt: typeof rawItem.excerpt === 'string' ? rawItem.excerpt.slice(0, 500) : '',
+          saveName: typeof rawItem.saveName === 'string' ? rawItem.saveName.slice(0, 120) : undefined,
+          characterSummary: typeof rawItem.characterSummary === 'string' ? rawItem.characterSummary.slice(0, 240) : undefined,
+          savedAt: typeof rawItem.savedAt === 'number' && isFinite(rawItem.savedAt) ? rawItem.savedAt : 0,
+          history: cleanHistory,
+          dialogueLog: cleanLog,
+          variables: tbSanitizeVars(rawItem.variables),
+        };
+      }
+
       function tbParseSaveSlotsObject(parsed) {
         var out = {};
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
         for (var s = VN_AUTO_SAVE_SLOT; s <= VN_SAVE_SLOTS; s++) {
-          var item = parsed[String(s)];
-          if (!item || typeof item !== 'object' || typeof item.sceneIndex !== 'number' || item.sceneIndex < 0) continue;
-          out[s] = item;
+          var key = String(s);
+          if (!tbHasOwn(parsed, key)) continue;
+          var cleanItem = tbSanitizeSaveSlotItem(s, parsed[key]);
+          if (cleanItem) {
+            out[s] = cleanItem;
+          }
         }
         return out;
       }
@@ -284,9 +360,27 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         } catch (e) {}
       }
 
-      function tbPersistSaveSlots(slotsMap) {
-        tbStorageSet(VN_SAVE_KEY, JSON.stringify(slotsMap));
-        tbMirrorSavesToIdb(slotsMap);
+      function tbPersistSaveSlots(slotsMap, deletedSlot) {
+        var current = tbLoadSaveSlots();
+        if (deletedSlot !== undefined && deletedSlot !== null) {
+          delete current[String(deletedSlot)];
+        }
+        if (slotsMap && typeof slotsMap === 'object') {
+          var keys = Object.keys(slotsMap);
+          for (var i = 0; i < keys.length; i++) {
+            var k = keys[i];
+            if (!tbHasOwn(slotsMap, k)) continue;
+            if (deletedSlot !== undefined && deletedSlot !== null && String(deletedSlot) === k) continue;
+            var incoming = slotsMap[k];
+            if (!incoming || typeof incoming !== 'object') continue;
+            var existing = current[k];
+            if (!existing || (Number(incoming.savedAt) || 0) >= (Number(existing.savedAt) || 0)) {
+              current[k] = incoming;
+            }
+          }
+        }
+        tbStorageSet(VN_SAVE_KEY, JSON.stringify(current));
+        tbMirrorSavesToIdb(current);
       }
 
       function tbGetLatestSaveSlot() {
@@ -383,8 +477,8 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         readScenes: tbLoadReadMap(),
         toastMessage: '',
         activeAudioId: mainMenu.musicAssetId || null,
-        muted: Boolean(initAudio.muted),
-        volumePct: initVolume,
+        muted: savedPrefs.hasAudioPrefs ? savedPrefs.muted : Boolean(initAudio.muted),
+        volumePct: savedPrefs.hasAudioPrefs ? savedPrefs.volumePct : initVolume,
         activeLang: primaryLang,
         audioUnlocked: false,
         currentTrackId: null,
@@ -467,10 +561,26 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           }
           return extraFallback || '';
         }
+        function pickOptionalMenuBtn(field) {
+          if (activeTr && typeof activeTr[field] === 'string' && activeTr[field].trim().length > 0) {
+            return activeTr[field].trim();
+          }
+          var primaryVal = mainMenu[field];
+          if (active === primaryLang && typeof primaryVal === 'string' && primaryVal.trim().length > 0) {
+            return primaryVal.trim();
+          }
+          return '';
+        }
         return {
           gameTitle: pickContent('gameTitle', ''),
           gameSubtitle: pickContent('gameSubtitle', ''),
           startButtonText: pickLabel('startButtonText'),
+          continueButtonText: pickOptionalMenuBtn('continueButtonText'),
+          newGameButtonText: pickOptionalMenuBtn('newGameButtonText'),
+          loadButtonText: pickOptionalMenuBtn('loadButtonText'),
+          saveButtonText: pickOptionalMenuBtn('saveButtonText'),
+          galleryButtonText: pickOptionalMenuBtn('galleryButtonText'),
+          exitButtonText: pickOptionalMenuBtn('exitButtonText'),
           settingsButtonText: pickLabel('settingsButtonText'),
           creditsButtonText: pickLabel('creditsButtonText'),
           creditsTitle: pickLabel('creditsTitle'),
@@ -629,9 +739,9 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         if (mainMenu && mainMenu.autoSaveEnabled === false) return;
         var snap = tbCreateSlotSnapshot(VN_AUTO_SAVE_SLOT, '', true);
         if (!snap) return;
-        var slots = tbLoadSaveSlots();
-        slots[String(VN_AUTO_SAVE_SLOT)] = snap;
-        tbPersistSaveSlots(slots);
+        var patch = {};
+        patch[String(VN_AUTO_SAVE_SLOT)] = snap;
+        tbPersistSaveSlots(patch);
       }
 
       function tbSaveToSlot(slotNum, saveName) {
@@ -639,9 +749,9 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         var snap = tbCreateSlotSnapshot(safeSlot, saveName, false);
         if (!snap) return;
         var L = getLabels();
-        var slots = tbLoadSaveSlots();
-        slots[String(safeSlot)] = snap;
-        tbPersistSaveSlots(slots);
+        var patch = {};
+        patch[String(safeSlot)] = snap;
+        tbPersistSaveSlots(patch);
         state.pendingOverwriteSlot = null;
         state.pendingImportData = null;
         state.draftSaveName = '';
@@ -692,12 +802,10 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
       }
 
       function tbDeleteSaveSlot(slotNum) {
-        var slots = tbLoadSaveSlots();
-        delete slots[String(slotNum)];
         if (state.pendingOverwriteSlot === slotNum) {
           state.pendingOverwriteSlot = null;
         }
-        tbPersistSaveSlots(slots);
+        tbPersistSaveSlots(null, slotNum);
         render();
       }
 
@@ -771,7 +879,7 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
-          window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          window.setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
         } catch (e) {}
       }
 
@@ -875,14 +983,13 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         if (!data) return;
         var L = getLabels();
         var safeSlot = Math.max(1, Math.min(VN_SAVE_SLOTS, Number(slotNum) || 1));
-        var slots = tbLoadSaveSlots();
         data.slot = safeSlot;
         data.autoSave = false;
-        slots[String(safeSlot)] = data;
-        tbPersistSaveSlots(slots);
+        var patch = {};
+        patch[String(safeSlot)] = data;
+        tbPersistSaveSlots(patch);
         state.pendingImportData = null;
         state.pendingOverwriteSlot = null;
-        state.pendingImportData = null;
         state.importError = '';
         tbLoadFromSlot(safeSlot, String(L.importSuccess || 'Imported').replace('{slot}', String(safeSlot)));
       }
@@ -913,8 +1020,9 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         }
         resCheck.data.slot = freeSlot;
         resCheck.data.autoSave = false;
-        slots[String(freeSlot)] = resCheck.data;
-        tbPersistSaveSlots(slots);
+        var importPatch = {};
+        importPatch[String(freeSlot)] = resCheck.data;
+        tbPersistSaveSlots(importPatch);
         state.importError = '';
         state.pendingImportData = null;
         state.pendingOverwriteSlot = null;
@@ -1376,6 +1484,7 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           } else {
             syncAudio(currentTrackForState());
           }
+          tbSavePrefs();
           if (state.screen === 'settings') {
             render();
           } else {
@@ -1498,11 +1607,20 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           state.variables = tbSanitizeVars(prevEntry.variables);
           if (typeof prevEntry.dialogueLogLength === 'number') {
             state.dialogueLog = state.dialogueLog.slice(0, Math.max(0, prevEntry.dialogueLogLength - 1));
+            if (state.dialogueLog.length > 0) {
+              delete state.dialogueLog[state.dialogueLog.length - 1].choiceTaken;
+            }
           }
           state.lastCompletedAt = 0;
           render();
         } else if (state.sceneIndex > 0) {
           state.sceneIndex -= 1;
+          if (state.dialogueLog.length > 0) {
+            state.dialogueLog = state.dialogueLog.slice(0, -1);
+            if (state.dialogueLog.length > 0) {
+              delete state.dialogueLog[state.dialogueLog.length - 1].choiceTaken;
+            }
+          }
           var fallbackAudio = mainMenu.musicAssetId || null;
           for (var bi = 0; bi <= state.sceneIndex; bi++) {
             fallbackAudio = resolveNextSceneAudio(fallbackAudio, scenes[bi]);

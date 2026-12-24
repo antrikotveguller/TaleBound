@@ -89,7 +89,7 @@ describe('GamePlayerModal Visual Novel Engine parity', () => {
       renderPlayer();
 
       // Skip engine intro
-      const introSkipBtn = container.querySelector('[aria-label="TaleBound Engine Intro"]') as HTMLElement | null;
+      const introSkipBtn = container.querySelector('[data-testid="engine-intro-screen"]') as HTMLElement | null;
       expect(introSkipBtn).not.toBeNull();
       act(() => {
         introSkipBtn!.click();
@@ -219,7 +219,7 @@ describe('GamePlayerModal Visual Novel Engine parity', () => {
       });
 
       act(() => {
-        (container.querySelector('[aria-label="TaleBound Engine Intro"]') as HTMLElement).click();
+        (container.querySelector('[data-testid="engine-intro-screen"]') as HTMLElement).click();
       });
 
       expect(container.querySelector('[data-testid="custom-menu-stage"]')).not.toBeNull();
@@ -333,7 +333,7 @@ describe('GamePlayerModal Visual Novel Engine parity', () => {
 
     // Save slot 1 once via UI to discover storage key and verify effective gameId !== 'active-project'
     act(() => {
-      (container.querySelector('[aria-label="TaleBound Engine Intro"]') as HTMLElement).click();
+      (container.querySelector('[data-testid="engine-intro-screen"]') as HTMLElement).click();
     });
     const startBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Oyuna Başla'),
@@ -388,7 +388,7 @@ describe('GamePlayerModal Visual Novel Engine parity', () => {
     });
 
     act(() => {
-      (container.querySelector('[aria-label="TaleBound Engine Intro"]') as HTMLElement).click();
+      (container.querySelector('[data-testid="engine-intro-screen"]') as HTMLElement).click();
     });
     act(() => {
       (container.querySelector('[data-menu-item-id="load"]') as HTMLButtonElement).click();

@@ -41,6 +41,7 @@ import {
   validateAppIdentity,
 } from '../../utils/appIdentity';
 import {AppIdentityPreviews} from './AppIdentityPreviews';
+import {ColorPickerField} from '../ui/ColorPickerField';
 import {IconCropModal} from './IconCropModal';
 
 type EditorTabId = 'identity' | 'icons' | 'previews' | 'validation';
@@ -82,54 +83,14 @@ interface HexColorFieldProps {
 }
 
 function HexColorField({id, label, value, fallback, onChange}: HexColorFieldProps) {
-  const [draft, setDraft] = useState(value.toUpperCase());
-
-  useEffect(() => {
-    setDraft(value.toUpperCase());
-  }, [value]);
-
-  const safePickerVal = /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
-
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-xs font-medium text-[var(--ui-text)]">
-        {label}
-      </label>
-      <div className="flex items-center gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 py-1.5 focus-within:border-[var(--ui-accent)]">
-        <input
-          id={id}
-          type="color"
-          value={safePickerVal}
-          onChange={(e) => {
-            const next = e.target.value.toUpperCase();
-            setDraft(next);
-            onChange(next);
-          }}
-          className="h-6 w-8 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
-        />
-        <input
-          type="text"
-          value={draft}
-          aria-label={label}
-          maxLength={7}
-          onChange={(e) => {
-            const next = e.target.value.trim();
-            if (/^#[0-9A-Fa-f]{0,6}$/.test(next)) {
-              setDraft(next.toUpperCase());
-              if (/^#[0-9A-Fa-f]{6}$/.test(next)) {
-                onChange(next.toUpperCase());
-              }
-            }
-          }}
-          onBlur={() => {
-            if (!/^#[0-9A-Fa-f]{6}$/.test(draft)) {
-              setDraft(safePickerVal.toUpperCase());
-            }
-          }}
-          className="font-studio-mono w-full min-w-0 bg-transparent text-xs text-[var(--ui-text)] focus:outline-none"
-        />
-      </div>
-    </div>
+    <ColorPickerField
+      id={id}
+      label={label}
+      value={value}
+      fallback={fallback}
+      onChange={onChange}
+    />
   );
 }
 
@@ -400,7 +361,7 @@ export function AppIdentityEditorModal({
         {/* Tab Bar */}
         <div
           role="tablist"
-          className="flex gap-1 overflow-x-auto border-b border-[var(--ui-border)] bg-[var(--ui-surface)] px-5 pt-2"
+          className="grid grid-cols-2 gap-1 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] px-3 pt-2 sm:flex sm:flex-wrap sm:px-5"
         >
           {(
             [
@@ -419,16 +380,16 @@ export function AppIdentityEditorModal({
                 type="button"
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`inline-flex min-h-[44px] sm:min-h-0 min-w-0 items-center justify-center sm:justify-start gap-1.5 border-b-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-xs font-semibold transition-colors ${
                   active
                     ? 'border-[var(--ui-accent)] text-[var(--ui-accent-fg)]'
                     : 'border-transparent text-[var(--ui-text-muted)] hover:text-[var(--ui-text)]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{tab.label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{tab.label}</span>
                 {tab.id === 'validation' && validation.errors.length > 0 && (
-                  <span className="font-studio-mono rounded bg-[var(--ui-danger-soft)] px-1.5 py-0.5 text-[10px] text-[var(--ui-danger-text)] tabular-nums">
+                  <span className="font-studio-mono shrink-0 rounded bg-[var(--ui-danger-soft)] px-1.5 py-0.5 text-[10px] text-[var(--ui-danger-text)] tabular-nums">
                     {validation.errors.length}
                   </span>
                 )}

@@ -32,6 +32,7 @@ export const BUILT_IN_MENU_ELEMENT_IDS = [
   'continue',
   'new-game',
   'load',
+  'save',
   'gallery',
   'settings',
   'about',
@@ -288,6 +289,7 @@ export function sanitizeMenuElementLayout(
       r.action === 'continue' ||
       r.action === 'new-game' ||
       r.action === 'load' ||
+      r.action === 'save' ||
       r.action === 'settings' ||
       r.action === 'gallery' ||
       r.action === 'about' ||
@@ -343,6 +345,18 @@ export interface MenuRectPx {
   distanceCenterY: number;
 }
 
+export function resolveMinMenuElementSize(
+  stageW: number,
+  widthPct: number,
+): {minW: number; minH: number} {
+  const safeW = Math.max(100, stageW);
+  const clampedPct = clampMenuDim(widthPct, 4, 100, 26);
+  return {
+    minW: Math.min(safeW * 0.92, clampedPct >= 20 ? 120 : 72),
+    minH: 28,
+  };
+}
+
 /**
  * Computes exact pixel geometry inside a stage of (stageW x stageH) using the
  * element's anchor, unit (percent / px / center), and X/Y offsets.
@@ -359,9 +373,9 @@ export function resolveMenuElementRectPx(
   // Enforce readable minimum tap/click dimensions on narrow mobile stages
   const rawW = (safeW * clampMenuDim(el.widthPct, 4, 100, 26)) / 100;
   const rawH = (safeH * clampMenuDim(el.heightPct, 3, 100, 7.5)) / 100;
-  const minW = Math.min(safeW * 0.92, el.widthPct >= 20 ? 120 : 72);
+  const {minW, minH} = resolveMinMenuElementSize(safeW, el.widthPct);
   const width = Math.min(safeW, Math.max(minW, rawW));
-  const height = Math.min(safeH, Math.max(28, rawH));
+  const height = Math.min(safeH, Math.max(minH, rawH));
 
   const ox = el.unit === 'px' ? el.x : (safeW * el.x) / 100;
   const oy = el.unit === 'px' ? el.y : (safeH * el.y) / 100;
@@ -430,8 +444,9 @@ export function convertRectPxToCoords(
   const safeH = Math.max(100, stageH);
   const rawW = (safeW * clampMenuDim(el.widthPct, 4, 100, 26)) / 100;
   const rawH = (safeH * clampMenuDim(el.heightPct, 3, 100, 7.5)) / 100;
-  const width = Math.min(safeW, Math.max(Math.min(safeW * 0.92, 72), rawW));
-  const height = Math.min(safeH, Math.max(28, rawH));
+  const {minW, minH} = resolveMinMenuElementSize(safeW, el.widthPct);
+  const width = Math.min(safeW, Math.max(minW, rawW));
+  const height = Math.min(safeH, Math.max(minH, rawH));
 
   let ox = 0;
   let oy = 0;

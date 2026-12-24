@@ -8,7 +8,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react';
-import {getLanguageDirection} from '../../data/turkicLanguages';
+import {getLanguageDirection} from '../../utils/gameLanguages';
 import {useI18n} from '../../i18n/I18nContext';
 import {
   CustomGameLanguage,
@@ -50,6 +50,7 @@ interface PlayerMainMenuProps {
   onStartGame: () => void;
   onContinueGame?: () => void;
   onOpenLoadModal?: () => void;
+  onOpenSaveModal?: () => void;
   onOpenGallery?: () => void;
   onOpenSettings: () => void;
   onOpenCredits: () => void;
@@ -80,6 +81,7 @@ export function PlayerMainMenu({
   onStartGame,
   onContinueGame,
   onOpenLoadModal,
+  onOpenSaveModal,
   onOpenGallery,
   onOpenSettings,
   onOpenCredits,
@@ -107,6 +109,9 @@ export function PlayerMainMenu({
       case 'load':
         onOpenLoadModal?.();
         break;
+      case 'save':
+        onOpenSaveModal?.();
+        break;
       case 'settings':
         onOpenSettings();
         break;
@@ -125,7 +130,7 @@ export function PlayerMainMenu({
   };
 
   const getElementLabel = (el: MenuElementLayout): string => {
-    if (el.label && el.label.trim()) return el.label.trim();
+    if (el.kind === 'custom' && el.label && el.label.trim()) return el.label.trim();
     switch (el.kind) {
       case 'title':
         return resolvedMenu.gameTitle.trim();
@@ -134,19 +139,21 @@ export function PlayerMainMenu({
       case 'play':
         return resolvedMenu.startButtonText.trim() || t('preview.defaultStartBtn');
       case 'continue':
-        return mainMenu.continueButtonText?.trim() || t('player.continueBtn');
+        return resolvedMenu.continueButtonText.trim() || t('player.continueBtn');
       case 'new-game':
-        return mainMenu.newGameButtonText?.trim() || t('player.newGameBtn');
+        return resolvedMenu.newGameButtonText.trim() || t('player.newGameBtn');
       case 'load':
-        return mainMenu.loadButtonText?.trim() || t('player.loadBtn');
+        return resolvedMenu.loadButtonText.trim() || t('player.loadBtn');
+      case 'save':
+        return resolvedMenu.saveButtonText.trim() || t('player.saveBtn');
       case 'settings':
         return resolvedMenu.settingsButtonText.trim() || t('player.settingsTitle');
       case 'gallery':
-        return mainMenu.galleryButtonText?.trim() || t('player.galleryBtn');
+        return resolvedMenu.galleryButtonText.trim() || t('player.galleryBtn');
       case 'about':
         return resolvedMenu.creditsButtonText.trim() || t('player.creditsTitleFallback');
       case 'quit':
-        return mainMenu.exitButtonText?.trim() || t('player.exitBtn');
+        return resolvedMenu.exitButtonText.trim() || t('player.exitBtn');
       default:
         return el.label || '';
     }
@@ -272,7 +279,7 @@ export function PlayerMainMenu({
                   data-menu-item-id={el.id}
                   disabled={isContinueDisabled}
                   onClick={() => triggerAction(resolvedAction)}
-                  className="tb-menu-btn flex items-center justify-center whitespace-nowrap font-semibold active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="tb-menu-btn flex items-center justify-center whitespace-nowrap font-semibold active:scale-95 disabled:cursor-not-allowed disabled:opacity-70 disabled:saturate-50"
                   style={{
                     ...box,
                     ...getMenuButtonStyle({
@@ -375,7 +382,7 @@ export function PlayerMainMenu({
                     unlockTypewriterAudio();
                     onContinueGame();
                   }}
-                  className="tb-menu-btn inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="tb-menu-btn inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium active:scale-95 disabled:cursor-not-allowed disabled:opacity-70 disabled:saturate-50"
                   style={{
                     ...getMenuButtonStyle({
                       mainMenu,
@@ -393,7 +400,7 @@ export function PlayerMainMenu({
                       height: `${Math.round(17 * unit)}px`,
                     }}
                   />
-                  <span>{mainMenu.continueButtonText?.trim() || t('player.continueBtn')}</span>
+                  <span>{resolvedMenu.continueButtonText.trim() || t('player.continueBtn')}</span>
                 </button>
               )}
 
@@ -419,7 +426,7 @@ export function PlayerMainMenu({
                       height: `${Math.round(17 * unit)}px`,
                     }}
                   />
-                  <span>{mainMenu.newGameButtonText?.trim() || t('player.newGameBtn')}</span>
+                  <span>{resolvedMenu.newGameButtonText.trim() || t('player.newGameBtn')}</span>
                 </button>
               )}
 
@@ -449,7 +456,7 @@ export function PlayerMainMenu({
                       color: 'currentColor',
                     }}
                   />
-                  <span>{mainMenu.loadButtonText?.trim() || t('player.loadBtn')}</span>
+                  <span>{resolvedMenu.loadButtonText.trim() || t('player.loadBtn')}</span>
                 </button>
               )}
 
@@ -478,7 +485,7 @@ export function PlayerMainMenu({
                       height: `${Math.round(18 * unit)}px`,
                     }}
                   />
-                  <span>{mainMenu.galleryButtonText?.trim() || t('player.galleryBtn')}</span>
+                  <span>{resolvedMenu.galleryButtonText.trim() || t('player.galleryBtn')}</span>
                 </button>
               )}
 
@@ -568,7 +575,7 @@ export function PlayerMainMenu({
                       height: `${Math.round(17 * unit)}px`,
                     }}
                   />
-                  <span>{mainMenu.exitButtonText?.trim() || t('player.exitBtn')}</span>
+                  <span>{resolvedMenu.exitButtonText.trim() || t('player.exitBtn')}</span>
                 </button>
               )}
 

@@ -213,16 +213,70 @@ describe('media magic-byte rejection & lossless EXIF/GPS/XMP stripping', () => {
     expect(inspectMediaMagicSignature(outBytes)).toBe('image/webp');
   });
 
-  it('reports GIF and AVIF honestly as unsupported (never falsely marked stripped) and surfaces advisory', async () => {
-    const gifBytes = new TextEncoder().encode('GIF89a\x01\x00\x01\x00\x00\x00\x00;');
-    const gifRes = await stripImageMetadataFromBlob(
-      new Blob([gifBytes], {type: 'image/gif'}),
+  it('losslessly strips GIF Comment and XMP extensions while preserving NETSCAPE2.0 animation loop', async () => {
+    const enc = new TextEncoder();
+    const header = enc.encode('GIF89a');
+    // 1x1 logical screen descriptor, no GCT
+    const lsd = new Uint8Array([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]);
+    // NETSCAPE2.0 looping application extension (must stay intact)
+    const netscapePayload = enc.encode('NETSCAPE2.0');
+    const netscapeExt = new Uint8Array([
+      0x21, 0xff, 0x0b, ...netscapePayload, 0x03, 0x01, 0x00, 0x00, 0x00,
+    ]);
+    // Comment extension (must be stripped)
+    const secretComment = enc.encode('SecretGPSComment');
+    const commentExt = new Uint8Array([0x21, 0xfe, secretComment.length, ...secretComment, 0x00]);
+    // XMP Data application extension (must be stripped)
+    const xmpHeader = enc.encode('XMP DataXMP');
+    const secretXmp = enc.encode('<xmp>SecretXmp</xmp>');
+    const xmpExt = new Uint8Array([
+      0x21, 0xff, 0x0b, ...xmpHeader, secretXmp.length, ...secretXmp, 0x00,
+    ]);
+    // Image descriptor (1x1, no LCT) + minimal LZW stream
+    const imageBlock = new Uint8Array([
+      0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00,
+    ]);
+    const trailer = new Uint8Array([0x3b]);
+
+    const parts = [header, lsd, netscapeExt, commentExt, xmpExt, imageBlock, trailer];
+    const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
+    const rawGif = new Uint8Array(totalLen);
+    let pos = 0;
+    for (const part of parts) {
+      rawGif.set(part, pos);
+      pos += part.length;
+    }
+
+    const res = await stripImageMetadataFromBlob(
+      new Blob([rawGif], {type: 'image/gif'}),
       'image/gif',
     );
-    expect(gifRes.stripped).toBe(false);
-    expect(gifRes.status).toBe('unsupported');
-    expect(gifRes.reason).toMatch(/GIF/i);
+    expect(res.stripped).toBe(true);
+    expect(res.status).toBe('stripped');
 
+    const outBytes = new Uint8Array(await res.blob.arrayBuffer());
+    const ascii = new TextDecoder('latin1').decode(outBytes);
+    expect(ascii).toContain('GIF89a');
+    expect(ascii).toContain('NETSCAPE2.0');
+    expect(ascii).not.toContain('SecretGPSComment');
+    expect(ascii).not.toContain('SecretXmp');
+    expect(inspectMediaMagicSignature(outBytes)).toBe('image/gif');
+
+    // Re-stripping clean GIF reports status='clean'
+    const cleanRes = await stripImageMetadataFromBlob(res.blob, 'image/gif');
+    expect(cleanRes.stripped).toBe(false);
+    expect(cleanRes.status).toBe('clean');
+
+    // Truncated GIF reports status='failed'
+    const failedRes = await stripImageMetadataFromBlob(
+      new Blob([rawGif.slice(0, rawGif.length - 5)], {type: 'image/gif'}),
+      'image/gif',
+    );
+    expect(failedRes.stripped).toBe(false);
+    expect(failedRes.status).toBe('failed');
+  });
+
+  it('reports AVIF honestly as unsupported (never falsely marked stripped) and surfaces advisory', async () => {
     const avifBytes = new Uint8Array([
       0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70,
       0x61, 0x76, 0x69, 0x66, 0x00, 0x00, 0x00, 0x00,
@@ -236,15 +290,15 @@ describe('media magic-byte rejection & lossless EXIF/GPS/XMP stripping', () => {
     expect(avifRes.status).toBe('unsupported');
     expect(avifRes.reason).toMatch(/AVIF/i);
 
-    const gifFile = new File([gifBytes], 'anim.gif', {type: 'image/gif'});
-    const processed = await processImageBeforeStore(gifFile, {
+    const avifFile = new File([avifBytes], 'frame.avif', {type: 'image/avif'});
+    const processed = await processImageBeforeStore(avifFile, {
       safeOptimize: false,
       maxDimensionPx: 1920,
       isPixelArt: false,
     });
     expect(processed.metadataStatus).toBe('unsupported');
     expect(processed.advisory).toEqual(
-      expect.objectContaining({code: 'metadata-not-stripped', mimeType: 'image/gif'}),
+      expect.objectContaining({code: 'metadata-not-stripped', mimeType: 'image/avif'}),
     );
   });
 

@@ -220,6 +220,29 @@ export function appendDialogueLog(
   return next.length > maxEntries ? next.slice(next.length - maxEntries) : next;
 }
 
+/**
+ * Restores dialogue log during scene rewind, trimming any forward scenes
+ * and clearing stale choiceTaken tags on the restored tail entry.
+ */
+export function rewindDialogueLog(
+  log: readonly VnDialogueLogEntry[],
+  targetLength?: number,
+): VnDialogueLogEntry[] {
+  let sliced: VnDialogueLogEntry[];
+  if (typeof targetLength === 'number' && Number.isFinite(targetLength)) {
+    sliced = log.slice(0, Math.max(0, Math.floor(targetLength)));
+  } else {
+    sliced = log.length > 1 ? log.slice(0, -1) : [...log];
+  }
+  return sliced.map((entry, idx) => {
+    if (idx === sliced.length - 1 && entry.choiceTaken !== undefined) {
+      const {choiceTaken: _removed, ...rest} = entry;
+      return rest;
+    }
+    return {...entry};
+  });
+}
+
 export interface VnHistorySnapshot {
   sceneIndex: number;
   audioAssetId: string | null;

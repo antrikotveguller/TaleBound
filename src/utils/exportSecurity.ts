@@ -110,6 +110,8 @@ function isValidBase64Payload(payload: string): boolean {
  * - Allowlisted `data:image/*` (excluding SVG) or `data:audio/*` base64 URIs
  * Never allows `http:`, `https:`, `javascript:`, `vbscript:`, `data:text/html`, or `data:image/svg+xml`.
  */
+export const MAX_RUNTIME_MEDIA_DATA_URI_LENGTH = 48 * 1024 * 1024;
+
 export function isSafeRuntimeMediaUrl(
   url: unknown,
   expectedKind?: 'image' | 'audio',
@@ -155,6 +157,7 @@ export function isSafeRuntimeMediaUrl(
   }
 
   if (trimmed.toLowerCase().startsWith('data:')) {
+    if (trimmed.length > MAX_RUNTIME_MEDIA_DATA_URI_LENGTH) return false;
     const commaIdx = trimmed.indexOf(',');
     if (commaIdx <= 0 || commaIdx > 256) return false;
     const header = trimmed.slice(0, commaIdx);

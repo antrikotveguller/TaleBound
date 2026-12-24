@@ -6,7 +6,6 @@ import {
   Award,
   Image as ImageIcon,
   LayoutGrid,
-  Monitor,
   Music,
   RotateCcw,
   SlidersHorizontal,
@@ -33,7 +32,7 @@ import {
   VisualEffectTarget,
 } from '../../types/project';
 import {formatBytesTr} from '../../utils/formatters';
-import {GAME_RESOLUTIONS, getResolutionSpec} from '../../utils/resolution';
+import {getResolutionSpec} from '../../utils/resolution';
 import {getGameFontStack} from '../../utils/dialogueBoxStyle';
 import {
   clampMenuButtonBorderRadius,
@@ -50,10 +49,11 @@ import {
   MAX_DEV_INTRO_DURATION_SEC,
   MIN_DEV_INTRO_DURATION_SEC,
 } from '../../utils/introSequence';
+import {ColorPickerField} from '../ui/ColorPickerField';
 import {DitherLabPanel, EffectCompareState} from '../DitherLabPanel';
 import {GameLanguageSelector} from '../GameLanguageSelector';
 import {MainMenuLayoutEditor} from './MainMenuLayoutEditor';
-import {getLanguageDirection} from '../../data/turkicLanguages';
+import {getLanguageDirection} from '../../utils/gameLanguages';
 
 interface StepMainMenuEditorProps {
   theme: ThemeSettings;
@@ -69,7 +69,6 @@ interface StepMainMenuEditorProps {
   onUpdateMainMenu: (patch: Partial<MainMenuSettings>) => void;
   onUpdateMainMenuTranslation?: (langCode: string, patch: Partial<MenuTranslation>) => void;
   onChangeGameLanguage: (lang: LanguageCode) => void;
-  onChangeResolution: (resolution: GameResolutionId) => void;
   onUploadAsset: (file: File, kind: 'image' | 'audio') => Promise<AssetMeta | null>;
   onUploadAssetToPool: (
     file: File,
@@ -93,54 +92,15 @@ interface MenuColorFieldProps {
 }
 
 function MenuColorField({id, label, value, onChange}: MenuColorFieldProps) {
-  const [draft, setDraft] = useState(() => value.toUpperCase());
-
-  useEffect(() => {
-    setDraft(value.toUpperCase());
-  }, [value]);
-
-  const safeColorValue = /^#[0-9A-Fa-f]{6}$/.test(value) ? value : '#000000';
-
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-[11px] font-medium text-[var(--ui-text-muted)]">
-        {label}
-      </label>
-      <div className="flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2 py-1 focus-within:border-[var(--ui-accent)]">
-        <input
-          id={id}
-          type="color"
-          value={safeColorValue}
-          onChange={(e) => {
-            const next = e.target.value;
-            setDraft(next.toUpperCase());
-            onChange(next);
-          }}
-          className="h-5 w-6 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
-        />
-        <input
-          type="text"
-          value={draft}
-          aria-label={label}
-          maxLength={7}
-          onChange={(e) => {
-            const next = e.target.value.trim();
-            if (/^#[0-9A-Fa-f]{0,6}$/.test(next)) {
-              setDraft(next.toUpperCase());
-              if (/^#[0-9A-Fa-f]{6}$/.test(next)) {
-                onChange(next);
-              }
-            }
-          }}
-          onBlur={() => {
-            if (!/^#[0-9A-Fa-f]{6}$/.test(draft)) {
-              setDraft(safeColorValue.toUpperCase());
-            }
-          }}
-          className="font-studio-mono w-full min-w-0 bg-transparent text-[11px] text-[var(--ui-text)] focus:outline-none"
-        />
-      </div>
-    </div>
+    <ColorPickerField
+      id={id}
+      label={label}
+      value={value}
+      fallback="#000000"
+      variant="compact"
+      onChange={onChange}
+    />
   );
 }
 
@@ -158,7 +118,6 @@ export function StepMainMenuEditor({
   onUpdateMainMenu,
   onUpdateMainMenuTranslation,
   onChangeGameLanguage,
-  onChangeResolution,
   onUploadAsset,
   onUploadAssetToPool,
   onTogglePixelArt,
@@ -599,49 +558,6 @@ export function StepMainMenuEditor({
           t={t}
         />
 
-        {/* Game Resolution & Aspect Ratio Presets */}
-        <div className="space-y-2.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-3.5">
-          <div className="flex items-center gap-2">
-            <Monitor className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
-            <span className="text-xs font-medium text-[var(--ui-text)]">
-              {t('resolution.sectionLabel')}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {GAME_RESOLUTIONS.map((res) => {
-              const active = resolution === res.id;
-              return (
-                <button
-                  key={res.id}
-                  type="button"
-                  onClick={() => onChangeResolution(res.id)}
-                  aria-pressed={active}
-                  className={`tb-text-left flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
-                    active
-                      ? 'border-[var(--ui-accent)] bg-[var(--ui-surface)] text-[var(--ui-text)]'
-                      : 'border-[var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-text-muted)] hover:border-[var(--ui-border-strong)] hover:text-[var(--ui-text)]'
-                  }`}
-                >
-                  <span className="font-studio-mono font-semibold tabular-nums">
-                    {res.width} × {res.height}
-                  </span>
-                  <span
-                    className={`text-[11px] ${
-                      active ? 'text-[var(--ui-accent-fg)]' : 'text-[var(--ui-text-muted)]'
-                    }`}
-                  >
-                    {t(`resolution.shortTags.${res.id}`)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <p className="text-[11px] leading-relaxed text-[var(--ui-text-muted)]">
-            {t('resolution.sectionHint')}
-          </p>
-        </div>
       </div>
 
       {/* Main Menu Sub-Screens (Settings & Credits) */}
@@ -1123,6 +1039,146 @@ export function StepMainMenuEditor({
                           })
                         }
                         placeholder={mainMenu.startButtonText}
+                        className="mt-1 w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2.5 py-1.5 text-xs text-[var(--ui-text)] placeholder:text-[var(--ui-text-subtle)] focus:border-[var(--ui-accent)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`menu-tr-continue-${extraLang.code}`}
+                        className="block text-[11px] font-medium text-[var(--ui-text-muted)]"
+                      >
+                        {t('player.continueBtn')} ({extraLang.name})
+                      </label>
+                      <input
+                        id={`menu-tr-continue-${extraLang.code}`}
+                        type="text"
+                        dir={trDir}
+                        value={trEntry.continueButtonText ?? ''}
+                        onFocus={(e) => {
+                          activeTrFieldRef.current[extraLang.code] = {
+                            field: 'continueButtonText',
+                            el: e.currentTarget,
+                          };
+                        }}
+                        onChange={(e) =>
+                          onUpdateMainMenuTranslation(extraLang.code, {
+                            continueButtonText: e.target.value,
+                          })
+                        }
+                        placeholder={mainMenu.continueButtonText || t('player.continueBtn')}
+                        className="mt-1 w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2.5 py-1.5 text-xs text-[var(--ui-text)] placeholder:text-[var(--ui-text-subtle)] focus:border-[var(--ui-accent)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`menu-tr-newgame-${extraLang.code}`}
+                        className="block text-[11px] font-medium text-[var(--ui-text-muted)]"
+                      >
+                        {t('player.newGameBtn')} ({extraLang.name})
+                      </label>
+                      <input
+                        id={`menu-tr-newgame-${extraLang.code}`}
+                        type="text"
+                        dir={trDir}
+                        value={trEntry.newGameButtonText ?? ''}
+                        onFocus={(e) => {
+                          activeTrFieldRef.current[extraLang.code] = {
+                            field: 'newGameButtonText',
+                            el: e.currentTarget,
+                          };
+                        }}
+                        onChange={(e) =>
+                          onUpdateMainMenuTranslation(extraLang.code, {
+                            newGameButtonText: e.target.value,
+                          })
+                        }
+                        placeholder={mainMenu.newGameButtonText || t('player.newGameBtn')}
+                        className="mt-1 w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2.5 py-1.5 text-xs text-[var(--ui-text)] placeholder:text-[var(--ui-text-subtle)] focus:border-[var(--ui-accent)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`menu-tr-load-${extraLang.code}`}
+                        className="block text-[11px] font-medium text-[var(--ui-text-muted)]"
+                      >
+                        {t('player.loadBtn')} ({extraLang.name})
+                      </label>
+                      <input
+                        id={`menu-tr-load-${extraLang.code}`}
+                        type="text"
+                        dir={trDir}
+                        value={trEntry.loadButtonText ?? ''}
+                        onFocus={(e) => {
+                          activeTrFieldRef.current[extraLang.code] = {
+                            field: 'loadButtonText',
+                            el: e.currentTarget,
+                          };
+                        }}
+                        onChange={(e) =>
+                          onUpdateMainMenuTranslation(extraLang.code, {
+                            loadButtonText: e.target.value,
+                          })
+                        }
+                        placeholder={mainMenu.loadButtonText || t('player.loadBtn')}
+                        className="mt-1 w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2.5 py-1.5 text-xs text-[var(--ui-text)] placeholder:text-[var(--ui-text-subtle)] focus:border-[var(--ui-accent)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`menu-tr-gallery-${extraLang.code}`}
+                        className="block text-[11px] font-medium text-[var(--ui-text-muted)]"
+                      >
+                        {t('player.galleryBtn')} ({extraLang.name})
+                      </label>
+                      <input
+                        id={`menu-tr-gallery-${extraLang.code}`}
+                        type="text"
+                        dir={trDir}
+                        value={trEntry.galleryButtonText ?? ''}
+                        onFocus={(e) => {
+                          activeTrFieldRef.current[extraLang.code] = {
+                            field: 'galleryButtonText',
+                            el: e.currentTarget,
+                          };
+                        }}
+                        onChange={(e) =>
+                          onUpdateMainMenuTranslation(extraLang.code, {
+                            galleryButtonText: e.target.value,
+                          })
+                        }
+                        placeholder={mainMenu.galleryButtonText || t('player.galleryBtn')}
+                        className="mt-1 w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2.5 py-1.5 text-xs text-[var(--ui-text)] placeholder:text-[var(--ui-text-subtle)] focus:border-[var(--ui-accent)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`menu-tr-exit-${extraLang.code}`}
+                        className="block text-[11px] font-medium text-[var(--ui-text-muted)]"
+                      >
+                        {t('player.exitBtn')} ({extraLang.name})
+                      </label>
+                      <input
+                        id={`menu-tr-exit-${extraLang.code}`}
+                        type="text"
+                        dir={trDir}
+                        value={trEntry.exitButtonText ?? ''}
+                        onFocus={(e) => {
+                          activeTrFieldRef.current[extraLang.code] = {
+                            field: 'exitButtonText',
+                            el: e.currentTarget,
+                          };
+                        }}
+                        onChange={(e) =>
+                          onUpdateMainMenuTranslation(extraLang.code, {
+                            exitButtonText: e.target.value,
+                          })
+                        }
+                        placeholder={mainMenu.exitButtonText || t('player.exitBtn')}
                         className="mt-1 w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] px-2.5 py-1.5 text-xs text-[var(--ui-text)] placeholder:text-[var(--ui-text-subtle)] focus:border-[var(--ui-accent)] focus:outline-none"
                       />
                     </div>

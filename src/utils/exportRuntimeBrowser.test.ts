@@ -790,4 +790,231 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
       dom2.window.close();
     }
   });
+
+  it('clears stale choiceTaken on Back rewind and sanitizes corrupted localStorage save slots cleanly', () => {
+    const project = createDefaultProject('tr');
+    project.storyUid = 'story_rewind_sanitization';
+    project.mainMenu.gameTitle = 'Geri Alma & Güvenlik';
+    project.mainMenu.showContinueButton = true;
+    project.mainMenu.showLoadButton = true;
+    project.scenes = [
+      {
+        ...project.scenes[0],
+        id: 's1',
+        speakerName: 'Ela',
+        dialogueText: 'Birinci sahne.',
+        choices: [{id: 'c_pick', label: 'Sol Yola Gir', targetSceneId: 's2'}],
+        nextSceneId: null,
+      },
+      {
+        ...project.scenes[0],
+        id: 's2',
+        speakerName: 'Kerem',
+        dialogueText: 'İkinci sahne.',
+        choices: [],
+        nextSceneId: null,
+      },
+    ];
+
+    const html = buildStandaloneGameHtml(project, {});
+    const dom = new JSDOM(html, {
+      runScripts: 'dangerously',
+      url: 'https://talebound.local/rewind',
+      beforeParse(win) {
+        const storage = new Map<string, string>();
+        Object.defineProperty(win, 'localStorage', {
+          configurable: true,
+          value: {
+            getItem: (k: string) => storage.get(k) ?? null,
+            setItem: (k: string, v: string) => storage.set(k, String(v)),
+            removeItem: (k: string) => storage.delete(k),
+            clear: () => storage.clear(),
+          },
+        });
+      },
+    });
+
+    try {
+      const doc = dom.window.document;
+      const dataEl = doc.getElementById('talebound-data');
+      const gameData = JSON.parse(dataEl?.textContent || '{}');
+      const saveKey = `talebound_vn_saves_${gameData.gameKey}`;
+
+      // Pre-seed corrupted slots (negative sceneIndex, array slot, polluted __proto__, invalid history)
+      dom.window.localStorage.setItem(
+        saveKey,
+        JSON.stringify({
+          1: {
+            slot: 1,
+            sceneId: 's1',
+            sceneIndex: -5,
+            variables: {},
+          },
+          2: ['not-an-object'],
+          3: {
+            slot: 3,
+            sceneId: 's2',
+            sceneIndex: 1,
+            activeAudioId: 123,
+            history: 'corrupt-history',
+            dialogueLog: [{id: 'x', sceneId: 's2', speaker: 'Kerem', text: 'Kurtarıldı'}],
+            excerpt: 'Kurtarıldı',
+            variables: {['__proto__']: 'bad', safeKey: 'ok', fnObj: {nested: true}},
+            savedAt: 1735000000000,
+          },
+        }),
+      );
+
+      (doc.querySelector('.tb-intro-screen') as HTMLElement)?.click();
+      // Slot 3 should be sanitized and playable, whereas invalid slots 1 & 2 are dropped
+      (doc.querySelector('.menu-load-btn') as HTMLButtonElement)?.click();
+      const slot1Card = doc.querySelector('[data-save-slot="1"]');
+      const slot3Card = doc.querySelector('[data-save-slot="3"]');
+      expect(slot1Card?.querySelector('[data-export-slot="1"]')).toBeNull();
+      expect(slot3Card?.textContent).toContain('Kurtarıldı');
+      expect(slot3Card?.querySelector('[data-export-slot="3"]')).not.toBeNull();
+      (doc.querySelector('.vn-modal-card .panel-head .nav-btn') as HTMLButtonElement)?.click();
+
+      // Start fresh game -> choose "Sol Yola Gir" -> Back -> open Geçmiş
+      (doc.querySelector('.start-btn') as HTMLButtonElement)?.click();
+      (doc.querySelector('.dialogue-box') as HTMLElement)?.click();
+      (doc.querySelector('.choice-btn') as HTMLButtonElement)?.click();
+      expect(doc.querySelector('.speaker')?.textContent).toBe('Kerem');
+
+      const backBtn = doc.querySelector('.dialogue-nav .nav-btn') as HTMLButtonElement;
+      backBtn.click();
+      expect(doc.querySelector('.speaker')?.textContent).toBe('Ela');
+
+      const historyBtn = Array.from(doc.querySelectorAll('.vn-action-btn')).find(
+        (b) => b.textContent === 'Geçmiş',
+      ) as HTMLButtonElement;
+      historyBtn.click();
+      expect(doc.querySelector('.vn-modal-card')?.textContent).not.toContain('Sol Yola Gir');
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('merges concurrent save slots across tabs without clobbering (COMPAT-03) and persists audio preferences across reloads (BUG-12)', () => {
+    const project = createDefaultProject('tr');
+    project.audioSettings = {muted: false, volume: 80};
+    const html = buildStandaloneGameHtml(project, {});
+    const sharedStorage = new Map<string, string>();
+    let fakeNow = 100000;
+
+    const createDom = () =>
+      new JSDOM(html, {
+        runScripts: 'dangerously',
+        pretendToBeVisual: true,
+        url: 'https://talebound.local/sync',
+        beforeParse(win) {
+          (win.Date as DateConstructor).now = () => fakeNow;
+          const proto = (win.HTMLMediaElement as {prototype?: {pause?: () => void; play?: () => Promise<void>}})
+            ?.prototype;
+          if (proto) {
+            proto.pause = () => {};
+            proto.play = () => Promise.resolve();
+          }
+          Object.defineProperty(win, 'localStorage', {
+            configurable: true,
+            value: {
+              getItem: (k: string) => sharedStorage.get(k) ?? null,
+              setItem: (k: string, v: string) => sharedStorage.set(k, String(v)),
+              removeItem: (k: string) => sharedStorage.delete(k),
+              clear: () => sharedStorage.clear(),
+            },
+          });
+        },
+      });
+
+    const domA = createDom();
+    const domB = createDom();
+    try {
+      const docA = domA.window.document;
+      const docB = domB.window.document;
+
+      // Tab A & Tab B both enter gameplay
+      (docA.querySelector('.tb-intro-screen') as HTMLElement)?.click();
+      (docA.querySelector('.start-btn') as HTMLButtonElement)?.click();
+      (docB.querySelector('.tb-intro-screen') as HTMLElement)?.click();
+      (docB.querySelector('.start-btn') as HTMLButtonElement)?.click();
+
+      // Tab A saves to Slot 1
+      fakeNow = 100100;
+      const menuBtnA = Array.from(docA.querySelectorAll('.vn-action-btn')).find(
+        (b) => b.textContent === 'Menü',
+      ) as HTMLButtonElement;
+      menuBtnA.click();
+      const saveTabBtnA = Array.from(docA.querySelectorAll('.vn-modal-card button')).find(
+        (b) => b.textContent === 'Kaydet',
+      ) as HTMLButtonElement;
+      saveTabBtnA.click();
+      (docA.querySelector('[data-save-slot="1"] button') as HTMLButtonElement)?.click();
+
+      // Tab B saves to Slot 2 (without reloading Slot 1 first in memory) -> Slot 1 must remain!
+      fakeNow = 100200;
+      const menuBtnB = Array.from(docB.querySelectorAll('.vn-action-btn')).find(
+        (b) => b.textContent === 'Menü',
+      ) as HTMLButtonElement;
+      menuBtnB.click();
+      const saveTabBtnB = Array.from(docB.querySelectorAll('.vn-modal-card button')).find(
+        (b) => b.textContent === 'Kaydet',
+      ) as HTMLButtonElement;
+      saveTabBtnB.click();
+      (docB.querySelector('[data-save-slot="2"] button') as HTMLButtonElement)?.click();
+
+      const saveKey = Array.from(sharedStorage.keys()).find((k) =>
+        k.startsWith('talebound_vn_saves_'),
+      )!;
+      const savedObj = JSON.parse(sharedStorage.get(saveKey) || '{}');
+      expect(savedObj['1']).toBeDefined();
+      expect(savedObj['2']).toBeDefined();
+
+      // Toggle Mute via HUD in Tab B and persist Settings volume
+      const homeBtnB = Array.from(docB.querySelectorAll('.vn-modal-card button')).find(
+        (b) => b.textContent === 'Ana Menüye Dön',
+      );
+      if (!homeBtnB) {
+        menuBtnB.click();
+      }
+      const hudMuteB = docB.querySelector('[data-hud-mute]') as HTMLButtonElement;
+      hudMuteB?.click();
+
+      const prefsKey = Array.from(sharedStorage.keys()).find((k) =>
+        k.startsWith('talebound_vn_prefs_'),
+      )!;
+      const prefsAfterMute = JSON.parse(sharedStorage.get(prefsKey) || '{}');
+      expect(prefsAfterMute.muted).toBe(true);
+    } finally {
+      domA.window.close();
+      domB.window.close();
+    }
+
+    // Boot fresh Tab C: verify muted=true restored from localStorage and adjust volume slider
+    const domC = createDom();
+    try {
+      const docC = domC.window.document;
+      (docC.querySelector('.tb-intro-screen') as HTMLElement)?.click();
+      const hudMuteC = docC.querySelector('[data-hud-mute]') as HTMLButtonElement;
+      expect(hudMuteC?.textContent).toBe('Sesi Aç');
+
+      const settingsBtn = Array.from(docC.querySelectorAll('.tb-menu-btn')).find(
+        (b) => b.textContent?.includes('Ayarlar'),
+      ) as HTMLButtonElement;
+      settingsBtn?.click();
+      const volSlider = docC.querySelector('.volume-range') as HTMLInputElement;
+      expect(volSlider).not.toBeNull();
+      volSlider.value = '35';
+      volSlider.dispatchEvent(new domC.window.Event('input', {bubbles: true}));
+
+      const prefsKey = Array.from(sharedStorage.keys()).find((k) =>
+        k.startsWith('talebound_vn_prefs_'),
+      )!;
+      const savedPrefs = JSON.parse(sharedStorage.get(prefsKey) || '{}');
+      expect(savedPrefs.volumePct).toBe(35);
+      expect(savedPrefs.muted).toBe(false);
+    } finally {
+      domC.window.close();
+    }
+  });
 });

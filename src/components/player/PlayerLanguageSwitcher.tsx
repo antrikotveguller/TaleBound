@@ -1,6 +1,6 @@
 import {useEffect, useRef} from 'react';
 import {ChevronDown, Languages} from 'lucide-react';
-import {getLanguageDirection} from '../../data/turkicLanguages';
+import {getLanguageDirection} from '../../utils/gameLanguages';
 import {useI18n} from '../../i18n/I18nContext';
 import {CustomGameLanguage, LanguageSwitcherLayout, ThemeSettings} from '../../types/project';
 

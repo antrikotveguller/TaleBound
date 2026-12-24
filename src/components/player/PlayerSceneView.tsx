@@ -7,7 +7,7 @@ import {
   Menu,
   Play,
 } from 'lucide-react';
-import {getLanguageDirection} from '../../data/turkicLanguages';
+import {getLanguageDirection} from '../../utils/gameLanguages';
 import {useProcessedVisual} from '../../hooks/useProcessedVisual';
 import {useI18n} from '../../i18n/I18nContext';
 import {

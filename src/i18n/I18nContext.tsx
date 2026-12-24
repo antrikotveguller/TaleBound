@@ -4,7 +4,7 @@ import {
   getLanguageScriptHint,
   TextDirection,
   WritingScriptCode,
-} from '../data/turkicLanguages';
+} from '../utils/gameLanguages';
 import {UiLanguageCode} from '../types/project';
 import {resolveTranslationWithTrace, translate, TranslationTraceResult} from './index';
 import {resolveCoreUiFallback} from './languageDetection';

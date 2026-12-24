@@ -39,7 +39,6 @@ describe('StepPreviewAndExport PWA cleanup', () => {
             onOpenAppIdentity={onOpenAppIdentity}
             onChangePreferredExportMode={() => {}}
             onChangeGameLanguage={() => {}}
-            onChangeResolution={() => {}}
             onNotify={() => {}}
           />
         </I18nProvider>,
@@ -113,7 +112,6 @@ describe('StepPreviewAndExport PWA cleanup', () => {
             onChangePreferredExportMode={() => {}}
             onUpdatePwaConfig={onUpdatePwaConfig}
             onChangeGameLanguage={() => {}}
-            onChangeResolution={() => {}}
             onNotify={() => {}}
           />
         </I18nProvider>,
@@ -138,5 +136,37 @@ describe('StepPreviewAndExport PWA cleanup', () => {
       profile: 'offline-ready',
       offlineStrictFonts: true,
     });
+  });
+
+  it('displays active resolution as read-only info with no duplicate resolution selector buttons', () => {
+    const project = createDefaultProject('tr');
+    project.resolution = '1280x720';
+
+    act(() => {
+      root.render(
+        <I18nProvider lang="tr" onChangeLang={() => {}}>
+          <StepPreviewAndExport
+            project={project}
+            assetMetas={[]}
+            onOpenPlayer={() => {}}
+            onChangePreferredExportMode={() => {}}
+            onChangeGameLanguage={() => {}}
+            onNotify={() => {}}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const readonlyBadge = container.querySelector('[data-testid="export-resolution-readonly"]');
+    expect(readonlyBadge).toBeTruthy();
+    expect(readonlyBadge?.textContent).toContain('1280 × 720');
+    expect(readonlyBadge?.querySelectorAll('button, select')).toHaveLength(0);
+
+    // No editable resolution preset cards/buttons anywhere in Step 5
+    const buttons = Array.from(container.querySelectorAll('button'));
+    expect(buttons.some((b) => b.textContent?.includes('1920 × 1080'))).toBe(false);
+    expect(buttons.some((b) => b.textContent?.includes('1600 × 900'))).toBe(false);
+    expect(buttons.some((b) => b.textContent?.includes('1280 × 720'))).toBe(false);
+    expect(container.querySelector('select[id*="resolution"]')).toBeNull();
   });
 });

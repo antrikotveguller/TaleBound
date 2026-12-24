@@ -70,25 +70,32 @@ export function IntroSplash({onComplete}: IntroSplashProps) {
       aria-label={t('splash.dialogLabel')}
       onClick={finishSplash}
       className={`fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-[#090b11] bg-[radial-gradient(circle_at_50%_46%,rgba(206,151,90,0.08)_0%,rgba(9,11,17,0)_58%)] px-3 sm:px-6 transition-opacity duration-[800ms] ease-out select-none ${
-        isExiting ? 'opacity-0' : 'opacity-100'
+        isExiting ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
       {/* Top-right Skip button */}
       <button
         type="button"
         aria-label={t('splash.skipButton')}
+        disabled={isExiting}
         onClick={(e) => {
           e.stopPropagation();
           finishSplash();
         }}
-        className="fixed top-6 right-6 z-10 inline-flex items-center gap-2 rounded-lg border border-[#2E2821] bg-[#11100F] px-4 py-2 text-sm font-medium text-[#EED9B7] transition-colors hover:border-[#CE975A]/80 hover:bg-[#191614] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#CE975A]"
+        className={`fixed top-6 right-6 z-10 inline-flex items-center gap-2 rounded-lg border border-[#2E2821] bg-[#11100F] px-4 py-2 text-sm font-medium text-[#EED9B7] transition-all duration-200 hover:border-[#CE975A]/80 hover:bg-[#191614] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#CE975A] ${
+          isExiting ? 'pointer-events-none opacity-0' : 'opacity-100'
+        }`}
       >
         <span>{t('splash.skipButton')}</span>
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </button>
 
       {/* Center Stage: 0.0s - 1.2s logo reveal, 1.2s - 2.7s credit reveal, 2.7s - 3.5s fade-out */}
-      <div className="relative flex w-full max-w-xl flex-col items-center text-center">
+      <div
+        className={`relative flex w-full max-w-xl flex-col items-center text-center transition-opacity duration-300 ${
+          isExiting ? 'opacity-0' : 'opacity-100'
+        }`}
+      >
         <motion.div
           initial={prefersReducedMotion ? {opacity: 1, scale: 1} : {opacity: 0, scale: 0.94}}
           animate={{opacity: 1, scale: 1}}

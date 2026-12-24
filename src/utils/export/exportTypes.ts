@@ -11,6 +11,7 @@ export interface BuildStandaloneHtmlPwaMeta {
   backgroundColor: string;
   appleTitle: string;
   appleTouchIconHref?: string;
+  splashImageHref?: string;
   favicon16Href?: string;
   favicon32Href?: string;
   favicon48Href?: string;

@@ -4,11 +4,6 @@ import {createRoot, Root} from 'react-dom/client';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {EditorSettingsModal} from '../components/EditorSettingsModal';
 import {GameLanguageSelector} from '../components/GameLanguageSelector';
-import {
-  getLanguageDirection,
-  getLanguageScriptHint,
-  isRtlLanguageCode,
-} from '../data/turkicLanguages';
 import {ALLOWED_GAME_FONT_FAMILIES, sanitizeGameFontFamily} from '../utils/exportSecurity';
 import {
   EXPORT_RUNTIME_LABELS,
@@ -17,7 +12,10 @@ import {
 } from '../utils/export/runtimeLabels';
 import {resolveIntlLocale} from '../utils/formatters';
 import {
+  getLanguageDirection,
+  getLanguageScriptHint,
   getPrimaryLanguageOption,
+  isRtlLanguageCode,
   MAIN_MENU_FACTORY_DEFAULTS,
   WORLD_PRESET_GAME_LANGUAGES,
 } from '../utils/gameLanguages';

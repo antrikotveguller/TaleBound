@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {ArrowLeft, Home, Maximize2, Minimize2, RotateCcw, Volume2, VolumeX} from 'lucide-react';
-import {getLanguageDirection} from '../../data/turkicLanguages';
+import {getLanguageDirection} from '../../utils/gameLanguages';
 import {useI18n} from '../../i18n/I18nContext';
 import {
   CustomGameLanguage,

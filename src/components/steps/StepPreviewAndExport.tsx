@@ -14,7 +14,6 @@ import {useI18n} from '../../i18n/I18nContext';
 import {
   AssetMeta,
   ExportPackageMode,
-  GameResolutionId,
   LanguageCode,
   PwaExportConfig,
   TaleboundProject,
@@ -31,7 +30,7 @@ import {
 } from '../../utils/gameExporter';
 import {formatBytesAsMb, MEDIA_LIMITS} from '../../utils/mediaProcessor';
 import {analyzeProjectForExport, ExportValidationReport} from '../../utils/projectValidation';
-import {GAME_RESOLUTIONS} from '../../utils/resolution';
+import {getResolutionSpec} from '../../utils/resolution';
 import {GameLanguageSelector} from '../GameLanguageSelector';
 import {ExportPreflightModal} from '../ExportPreflightModal';
 import {PwaExportCard} from '../export/PwaExportCard';
@@ -45,7 +44,6 @@ interface StepPreviewAndExportProps {
   onChangePreferredExportMode: (mode: ExportPackageMode) => void;
   onUpdatePwaConfig?: (config: PwaExportConfig) => void;
   onChangeGameLanguage: (lang: LanguageCode) => void;
-  onChangeResolution: (resolution: GameResolutionId) => void;
   onNotify: (type: 'info' | 'success' | 'error', text: string) => void;
 }
 
@@ -58,9 +56,9 @@ export function StepPreviewAndExport({
   onChangePreferredExportMode,
   onUpdatePwaConfig,
   onChangeGameLanguage,
-  onChangeResolution,
   onNotify,
 }: StepPreviewAndExportProps) {
+  const resSpec = getResolutionSpec(project.resolution);
   const {lang, t} = useI18n();
   const [exportingMode, setExportingMode] = useState<ExportPackageMode | null>(null);
   const [offlineStrict, setOfflineStrict] = useState<boolean>(false);
@@ -231,49 +229,20 @@ export function StepPreviewAndExport({
         t={t}
       />
 
-      {/* Game Resolution & Aspect Ratio Card */}
-      <div className="space-y-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-4">
-        <div className="flex items-start gap-2.5">
-          <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ui-accent-fg)]" />
-          <div>
-            <h2 className="text-xs font-semibold text-[var(--ui-text)]">
-              {t('exporter.resolutionCardTitle')}
-            </h2>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--ui-text-muted)]">
-              {t('exporter.resolutionCardDesc')}
-            </p>
-          </div>
+      {/* Active Game Resolution (read-only; configured in Step 2 Main Menu) */}
+      <div
+        data-testid="export-resolution-readonly"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-4 py-3 text-xs"
+      >
+        <div className="flex items-center gap-2 text-[var(--ui-text-muted)]">
+          <Monitor className="h-4 w-4 shrink-0 text-[var(--ui-accent-fg)]" />
+          <span className="font-medium text-[var(--ui-text)]">
+            {t('summary.gameResolution')}
+          </span>
         </div>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {GAME_RESOLUTIONS.map((res) => {
-            const active = project.resolution === res.id;
-            return (
-              <button
-                key={res.id}
-                type="button"
-                onClick={() => onChangeResolution(res.id)}
-                aria-pressed={active}
-                className={`tb-text-left flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
-                  active
-                    ? 'border-[var(--ui-accent)] bg-[var(--ui-surface)] text-[var(--ui-text)]'
-                    : 'border-[var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-text-muted)] hover:border-[var(--ui-border-strong)] hover:text-[var(--ui-text)]'
-                }`}
-              >
-                <span className="font-studio-mono font-semibold tabular-nums">
-                  {res.width} × {res.height}
-                </span>
-                <span
-                  className={`text-[11px] ${
-                    active ? 'text-[var(--ui-accent-fg)]' : 'text-[var(--ui-text-muted)]'
-                  }`}
-                >
-                  {t(`resolution.shortTags.${res.id}`)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <span className="font-studio-mono font-semibold text-[var(--ui-accent-fg)] tabular-nums">
+          {resSpec.width} × {resSpec.height} · {t(`resolution.shortTags.${project.resolution}`)}
+        </span>
       </div>
 
       {/* Deduplicated Asset & Size Estimate Bar */}

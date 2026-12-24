@@ -176,16 +176,6 @@ export function useTaleboundProject() {
     });
   }, []);
 
-  const replaceTheme = useCallback((nextTheme: ThemeSettings) => {
-    setProject((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        theme: {...nextTheme},
-        updatedAt: Date.now(),
-      };
-    });
-  }, []);
 
   const updateMainMenu = useCallback((patch: Partial<MainMenuSettings>) => {
     setProject((prev) => {
@@ -354,7 +344,6 @@ export function useTaleboundProject() {
     updateAudioSettings,
     setResolution,
     updateTheme,
-    replaceTheme,
     updateMainMenu,
     updateMainMenuTranslation,
     updateMediaSettings: mediaActions.updateMediaSettings,

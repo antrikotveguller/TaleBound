@@ -47,6 +47,31 @@ describe('menuLayout engine', () => {
     expect(mobile.width).toBeGreaterThanOrEqual(72);
     expect(mobile.height).toBeGreaterThanOrEqual(28);
     expect(mobile.right).toBeLessThanOrEqual(393 + mobile.width * 0.25);
+
+    // Small percentage element clamped by min-size must round-trip cleanly on both desktop and mobile
+    const tinyCentered = {
+      anchor: 'center' as const,
+      unit: 'percent' as const,
+      x: 10,
+      y: -15,
+      widthPct: 5,
+      heightPct: 3.5,
+    };
+    const desktopRect = resolveMenuElementRectPx(tinyCentered, 1920, 1080);
+    expect(
+      convertRectPxToCoords(tinyCentered, desktopRect.left, desktopRect.top, 1920, 1080),
+    ).toEqual({x: 10, y: -15});
+
+    const mobileTinyRect = resolveMenuElementRectPx(tinyCentered, 393, 852);
+    const mobileRoundTrip = convertRectPxToCoords(
+      tinyCentered,
+      mobileTinyRect.left,
+      mobileTinyRect.top,
+      393,
+      852,
+    );
+    expect(mobileRoundTrip.x).toBeCloseTo(10, 0);
+    expect(mobileRoundTrip.y).toBeCloseTo(-15, 0);
   });
 
   it('aligns and distributes multiple selected menu elements and ignores locked ones', () => {

@@ -369,4 +369,96 @@ describe('PWA manifest, icons, hosting config, theme-init parity, and SW update 
     expect(deletedCaches).toEqual(['talebound-v1-abc']);
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it('public/boot-guard.js retries a failed same-origin boot script once before failing fatally', () => {
+    const source = fs.readFileSync(path.resolve(process.cwd(), 'public/boot-guard.js'), 'utf8');
+    const errorListeners: Array<(ev: unknown) => void> = [];
+    const timers: Array<() => void> = [];
+    const appendedScripts: Array<{attrs: Record<string, string>; src: string}> = [];
+    const loggedErrors: unknown[][] = [];
+
+    const makeMockScript = () => {
+      const attrs: Record<string, string> = {};
+      const el = {
+        tagName: 'SCRIPT',
+        src: '',
+        noModule: false,
+        attrs,
+        setAttribute: (k: string, v: string) => {
+          attrs[k] = v;
+        },
+        getAttribute: (k: string) => attrs[k] ?? null,
+      };
+      return el;
+    };
+
+    const sandboxWindow: Record<string, unknown> = {
+      location: {
+        origin: 'https://example.test',
+        href: 'https://example.test/',
+        reload: vi.fn(),
+      },
+      addEventListener: (type: string, cb: (ev: unknown) => void) => {
+        if (type === 'error') errorListeners.push(cb);
+      },
+      setTimeout: (cb: () => void, ms?: number) => {
+        if (ms === 700) timers.push(cb);
+        return timers.length;
+      },
+      clearTimeout: () => {},
+    };
+
+    vm.runInNewContext(source, {
+      window: sandboxWindow,
+      document: {
+        readyState: 'complete',
+        documentElement: {lang: 'en', classList: {contains: () => true}, style: {}},
+        head: {
+          appendChild: (node: {attrs: Record<string, string>; src: string}) => {
+            appendedScripts.push(node);
+          },
+        },
+        createElement: (tag: string) => (tag === 'script' ? makeMockScript() : {}),
+        getElementById: () => null,
+        addEventListener: () => {},
+      },
+      navigator: {},
+      URL,
+      console: {
+        error: (...args: unknown[]) => {
+          loggedErrors.push(args);
+        },
+      },
+    });
+
+    const originalScript = {
+      tagName: 'SCRIPT',
+      src: 'https://example.test/src/main.tsx',
+      noModule: false,
+      getAttribute: (k: string) => (k === 'type' ? 'module' : null),
+    };
+
+    errorListeners[0]({target: originalScript});
+    expect(loggedErrors).toHaveLength(0);
+    expect(timers).toHaveLength(1);
+
+    timers[0]();
+    expect(appendedScripts).toHaveLength(1);
+    expect(appendedScripts[0].attrs.type).toBe('module');
+    expect(appendedScripts[0].attrs['data-tb-retry']).toBe('1');
+    expect(appendedScripts[0].attrs['data-tb-origin-url']).toBe('https://example.test/src/main.tsx');
+    expect(appendedScripts[0].src).toMatch(/^https:\/\/example\.test\/src\/main\.tsx\?tb-retry=\d+$/);
+
+    // Second failure on the retried script must record fatal boot error with the original URL
+    errorListeners[0]({
+      target: {
+        tagName: 'SCRIPT',
+        src: appendedScripts[0].src,
+        getAttribute: (k: string) => appendedScripts[0].attrs[k] ?? null,
+      },
+    });
+    expect(loggedErrors).toHaveLength(1);
+    expect(String(loggedErrors[0][1])).toContain('Asset load failed (SCRIPT): https://example.test/src/main.tsx');
+    expect(appendedScripts).toHaveLength(1);
+  });
 });

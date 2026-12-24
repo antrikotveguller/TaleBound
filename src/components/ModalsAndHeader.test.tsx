@@ -3,6 +3,7 @@ import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {useCallback, useRef, useState} from 'react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {createDefaultProject} from '../data/genreTemplates';
 import {I18nProvider} from '../i18n/I18nContext';
 import {BetaWelcomeModal} from './BetaWelcomeModal';
 import {ConfirmDeleteSceneModal} from './ConfirmDeleteSceneModal';
@@ -10,6 +11,7 @@ import {ConfirmResetModal} from './ConfirmResetModal';
 import {IntroSplash} from './IntroSplash';
 import {LegalModal} from './LegalModal';
 import {PlayerIntroScreens} from './player/PlayerIntroScreens';
+import {MainMenuLayoutEditor} from './steps/MainMenuLayoutEditor';
 import {StudioHeader} from './StudioHeader';
 
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
@@ -529,5 +531,105 @@ describe('Studio header and modal interaction flows', () => {
       expect(text).toContain(c.expectedDev);
       expect(container.querySelector(`button[aria-label="${c.expectedClose}"]`)).not.toBeNull();
     }
+  });
+
+  it('IntroSplash disables Skip button and sets pointer-events-none during fade-out (UI-03)', () => {
+    vi.useFakeTimers();
+    try {
+      const onComplete = vi.fn();
+      act(() => {
+        root.render(
+          <I18nProvider lang="tr" onChangeLang={() => {}}>
+            <IntroSplash onComplete={onComplete} />
+          </I18nProvider>,
+        );
+      });
+
+      const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+      const skipBtn = container.querySelector('button[aria-label="Atla"]') as HTMLButtonElement;
+      expect(dialog.className).not.toContain('pointer-events-none');
+      expect(skipBtn.disabled).toBe(false);
+
+      act(() => {
+        vi.advanceTimersByTime(2750);
+      });
+      expect(dialog.className).toContain('pointer-events-none');
+      expect(skipBtn.disabled).toBe(true);
+      expect(skipBtn.className).toContain('pointer-events-none');
+      expect(onComplete).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(800);
+      });
+      expect(onComplete).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('MainMenuLayoutEditor flags empty title/subtitle as hidden-when-empty (BUG-11) and defers drag commit until pointerup (PERF-01)', () => {
+    const project = createDefaultProject('tr');
+    project.mainMenu.gameTitle = '';
+    project.mainMenu.gameSubtitle = '';
+    const onUpdateMainMenu = vi.fn();
+
+    act(() => {
+      root.render(
+        <I18nProvider lang="tr" onChangeLang={() => {}}>
+          <MainMenuLayoutEditor
+            isOpen
+            onClose={() => {}}
+            mainMenu={project.mainMenu}
+            theme={project.theme}
+            resolutionId={project.resolution}
+            onUpdateMainMenu={onUpdateMainMenu}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const titleItem = container.querySelector('[data-testid="menu-item-title"]') as HTMLElement;
+    const subtitleItem = container.querySelector('[data-testid="menu-item-subtitle"]') as HTMLElement;
+    expect(titleItem?.getAttribute('data-empty-hidden')).toBe('true');
+    expect(subtitleItem?.getAttribute('data-empty-hidden')).toBe('true');
+    expect(titleItem?.textContent).toContain('Boşken gizli');
+
+    const canvas = container.querySelector('[data-testid="menu-layout-canvas"]') as HTMLElement;
+    canvas.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: 800,
+        bottom: 450,
+        width: 800,
+        height: 450,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const playItem = container.querySelector('[data-testid="menu-item-play"]') as HTMLElement;
+    act(() => {
+      playItem.dispatchEvent(
+        new PointerEvent('pointerdown', {bubbles: true, pointerId: 7, clientX: 400, clientY: 225}),
+      );
+    });
+    act(() => {
+      canvas.dispatchEvent(
+        new PointerEvent('pointermove', {bubbles: true, pointerId: 7, clientX: 460, clientY: 255}),
+      );
+      canvas.dispatchEvent(
+        new PointerEvent('pointermove', {bubbles: true, pointerId: 7, clientX: 490, clientY: 270}),
+      );
+    });
+    // Synchronous drag moves must NOT spam parent project updates
+    expect(onUpdateMainMenu).toHaveBeenCalledTimes(0);
+
+    act(() => {
+      canvas.dispatchEvent(
+        new PointerEvent('pointerup', {bubbles: true, pointerId: 7, clientX: 490, clientY: 270}),
+      );
+    });
+    expect(onUpdateMainMenu).toHaveBeenCalledTimes(1);
   });
 });

@@ -53,7 +53,7 @@ import {
   sanitizeMenuLayout,
   snapValueToGrid,
 } from '../../utils/menuLayout';
-import {getResolutionSpec} from '../../utils/resolution';
+import {getResolutionSpec, getStageTypographyMetrics} from '../../utils/resolution';
 import {GenreStageBackdrop} from '../ScenePreviewStage';
 
 type PreviewDevice = 'desktop' | 'tablet' | 'mobile';
@@ -89,6 +89,7 @@ const ACTION_OPTIONS: readonly MenuElementAction[] = [
   'continue',
   'new-game',
   'load',
+  'save',
   'settings',
   'gallery',
   'about',
@@ -116,8 +117,11 @@ export function MainMenuLayoutEditor({
   const [undoStack, setUndoStack] = useState<MainMenuLayoutConfig[]>([]);
   const [redoStack, setRedoStack] = useState<MainMenuLayoutConfig[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+  const [draftElements, setDraftElements] = useState<MenuElementLayout[] | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const draftElementsRef = useRef<MenuElementLayout[] | null>(null);
+  const rafIdRef = useRef<number | null>(null);
   const dragStateRef = useRef<{
     mode: 'move' | 'resize';
     pointerId: number;
@@ -139,45 +143,93 @@ export function MainMenuLayoutEditor({
     [mainMenu.menuLayout],
   );
 
+  const activeElements = draftElements ?? layout.elements;
+  const activeLayout = useMemo<MainMenuLayoutConfig>(
+    () => (draftElements ? {...layout, elements: draftElements} : layout),
+    [layout, draftElements],
+  );
+
+  const canonicalDims = useMemo(
+    () => ({w: resSpec.width, h: resSpec.height}),
+    [resSpec.width, resSpec.height],
+  );
+
   const stageDims = useMemo(() => {
     if (device === 'mobile') return {w: 393, h: 852};
     if (device === 'tablet') return {w: 1024, h: 768};
-    return {w: resSpec.width, h: resSpec.height};
-  }, [device, resSpec.width, resSpec.height]);
+    return canonicalDims;
+  }, [device, canonicalDims]);
+
+  const isResponsivePreview = device !== 'desktop';
+
+  const cancelPendingRaf = useCallback(() => {
+    if (rafIdRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingRaf();
+    };
+  }, [cancelPendingRaf]);
 
   const commitLayout = useCallback(
     (nextLayout: MainMenuLayoutConfig, pushUndo = true) => {
+      cancelPendingRaf();
+      draftElementsRef.current = null;
+      setDraftElements(null);
       if (pushUndo) {
-        setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), layout]);
+        setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), activeLayout]);
         setRedoStack([]);
       }
       onUpdateMainMenu({menuLayout: nextLayout});
     },
-    [layout, onUpdateMainMenu],
+    [activeLayout, cancelPendingRaf, onUpdateMainMenu],
   );
 
+  const flushDraftLayout = useCallback(() => {
+    cancelPendingRaf();
+    const pending = draftElementsRef.current;
+    draftElementsRef.current = null;
+    setDraftElements(null);
+    if (pending) {
+      onUpdateMainMenu({menuLayout: {...layout, elements: pending}});
+    }
+  }, [cancelPendingRaf, layout, onUpdateMainMenu]);
+
+  const handleCloseEditor = useCallback(() => {
+    flushDraftLayout();
+    dragStateRef.current = null;
+    setIsDragging(false);
+    onClose();
+  }, [flushDraftLayout, onClose]);
+
   const handleUndo = useCallback(() => {
+    flushDraftLayout();
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((r) => [...r.slice(-(MAX_UNDO_HISTORY - 1)), layout]);
     onUpdateMainMenu({menuLayout: prev});
-  }, [undoStack, layout, onUpdateMainMenu]);
+  }, [flushDraftLayout, undoStack, layout, onUpdateMainMenu]);
 
   const handleRedo = useCallback(() => {
+    flushDraftLayout();
     if (redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
     setUndoStack((s) => [...s.slice(-(MAX_UNDO_HISTORY - 1)), layout]);
     onUpdateMainMenu({menuLayout: next});
-  }, [redoStack, layout, onUpdateMainMenu]);
+  }, [flushDraftLayout, redoStack, layout, onUpdateMainMenu]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        handleCloseEditor();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -186,7 +238,17 @@ export function MainMenuLayoutEditor({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose, handleUndo, handleRedo]);
+  }, [isOpen, handleCloseEditor, handleUndo, handleRedo]);
+
+  const isEmptyHiddenTitleOrSubtitle = useCallback(
+    (el: MenuElementLayout): boolean => {
+      if (el.label && el.label.trim()) return false;
+      if (el.kind === 'title') return !mainMenu.gameTitle.trim();
+      if (el.kind === 'subtitle') return !mainMenu.gameSubtitle.trim();
+      return false;
+    },
+    [mainMenu.gameTitle, mainMenu.gameSubtitle],
+  );
 
   const getDisplayText = useCallback(
     (el: MenuElementLayout): string => {
@@ -206,6 +268,8 @@ export function MainMenuLayoutEditor({
           return mainMenu.newGameButtonText?.trim() || t('player.newGameBtn');
         case 'load':
           return mainMenu.loadButtonText?.trim() || t('player.loadBtn');
+        case 'save':
+          return mainMenu.saveButtonText?.trim() || t('player.saveBtn');
         case 'settings':
           return mainMenu.settingsButtonText.trim() || t('player.settingsTitle');
         case 'gallery':
@@ -222,8 +286,8 @@ export function MainMenuLayoutEditor({
   );
 
   const primarySelected = useMemo(
-    () => layout.elements.find((el) => el.id === selectedIds[0]) ?? null,
-    [layout.elements, selectedIds],
+    () => activeElements.find((el) => el.id === selectedIds[0]) ?? null,
+    [activeElements, selectedIds],
   );
 
   const primaryRect = useMemo(
@@ -252,25 +316,25 @@ export function MainMenuLayoutEditor({
               : el.heightPct,
         };
         if (patch.unit && patch.unit !== el.unit) {
-          const rect = resolveMenuElementRectPx(el, stageDims.w, stageDims.h);
+          const rect = resolveMenuElementRectPx(el, canonicalDims.w, canonicalDims.h);
           const converted = convertRectPxToCoords(
             merged,
             rect.left,
             rect.top,
-            stageDims.w,
-            stageDims.h,
+            canonicalDims.w,
+            canonicalDims.h,
           );
           merged.x = converted.x;
           merged.y = converted.y;
         }
         if (patch.anchor && patch.anchor !== el.anchor) {
-          const rect = resolveMenuElementRectPx(el, stageDims.w, stageDims.h);
+          const rect = resolveMenuElementRectPx(el, canonicalDims.w, canonicalDims.h);
           const converted = convertRectPxToCoords(
             merged,
             rect.left,
             rect.top,
-            stageDims.w,
-            stageDims.h,
+            canonicalDims.w,
+            canonicalDims.h,
           );
           merged.x = converted.x;
           merged.y = converted.y;
@@ -279,7 +343,7 @@ export function MainMenuLayoutEditor({
       });
       commitLayout({...layout, elements: nextElements}, pushUndo);
     },
-    [layout, stageDims.w, stageDims.h, commitLayout],
+    [layout, canonicalDims.w, canonicalDims.h, commitLayout],
   );
 
   const handlePointerDownItem = (
@@ -302,7 +366,7 @@ export function MainMenuLayoutEditor({
     }
     setSelectedIds(nextSel);
 
-    if (el.locked) return;
+    if (el.locked || isResponsivePreview) return;
     const stageEl = stageRef.current;
     if (!stageEl) return;
     const bounds = stageEl.getBoundingClientRect();
@@ -311,27 +375,31 @@ export function MainMenuLayoutEditor({
     const targetIds =
       mode === 'resize'
         ? [el.id]
-        : layout.elements
+        : activeElements
             .filter((item) => nextSel.includes(item.id) && !item.locked)
             .map((item) => item.id);
 
     const startRects: Record<string, {left: number; top: number; width: number; height: number}> = {};
-    for (const item of layout.elements) {
+    for (const item of activeElements) {
       if (targetIds.includes(item.id)) {
-        const r = resolveMenuElementRectPx(item, stageDims.w, stageDims.h);
+        const r = resolveMenuElementRectPx(item, canonicalDims.w, canonicalDims.h);
         startRects[item.id] = {left: r.left, top: r.top, width: r.width, height: r.height};
       }
     }
 
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    } catch {
+      // Synthetic pointer events or browsers without active pointer capture still track via stage listeners
+    }
     dragStateRef.current = {
       mode,
       pointerId: e.pointerId,
       startClientX: e.clientX,
       startClientY: e.clientY,
-      scaleX: stageDims.w / bounds.width,
-      scaleY: stageDims.h / bounds.height,
-      baseElements: layout.elements,
+      scaleX: canonicalDims.w / bounds.width,
+      scaleY: canonicalDims.h / bounds.height,
+      baseElements: activeElements,
       targetIds,
       startRects,
       historyCaptured: false,
@@ -341,7 +409,7 @@ export function MainMenuLayoutEditor({
 
   const handlePointerMoveStage = (e: React.PointerEvent<HTMLDivElement>) => {
     const ds = dragStateRef.current;
-    if (!ds || e.pointerId !== ds.pointerId) return;
+    if (!ds || e.pointerId !== ds.pointerId || isResponsivePreview) return;
 
     const dx = (e.clientX - ds.startClientX) * ds.scaleX;
     const dy = (e.clientY - ds.startClientY) * ds.scaleY;
@@ -363,42 +431,56 @@ export function MainMenuLayoutEditor({
         const nextH = snapValueToGrid(Math.max(28, start.height + dy), grid, layout.snapToGrid);
         return {
           ...item,
-          widthPct: clampMenuDim((nextW / stageDims.w) * 100, 4, 100, item.widthPct),
-          heightPct: clampMenuDim((nextH / stageDims.h) * 100, 3, 100, item.heightPct),
+          widthPct: clampMenuDim((nextW / canonicalDims.w) * 100, 4, 100, item.widthPct),
+          heightPct: clampMenuDim((nextH / canonicalDims.h) * 100, 3, 100, item.heightPct),
         };
       }
 
       const rawLeft = snapValueToGrid(start.left + dx, grid, layout.snapToGrid);
       const rawTop = snapValueToGrid(start.top + dy, grid, layout.snapToGrid);
-      const clampedLeft = Math.max(0, Math.min(stageDims.w - start.width, rawLeft));
-      const clampedTop = Math.max(0, Math.min(stageDims.h - start.height, rawTop));
+      const clampedLeft = Math.max(0, Math.min(canonicalDims.w - start.width, rawLeft));
+      const clampedTop = Math.max(0, Math.min(canonicalDims.h - start.height, rawTop));
       const coords = convertRectPxToCoords(
         item,
         clampedLeft,
         clampedTop,
-        stageDims.w,
-        stageDims.h,
+        canonicalDims.w,
+        canonicalDims.h,
       );
       return {...item, x: coords.x, y: coords.y};
     });
 
-    onUpdateMainMenu({menuLayout: {...layout, elements: nextElements}});
+    draftElementsRef.current = nextElements;
+    if (typeof requestAnimationFrame === 'function') {
+      if (rafIdRef.current === null) {
+        rafIdRef.current = requestAnimationFrame(() => {
+          rafIdRef.current = null;
+          if (draftElementsRef.current) {
+            setDraftElements(draftElementsRef.current);
+          }
+        });
+      }
+    } else {
+      setDraftElements(nextElements);
+    }
   };
 
   const handlePointerUpStage = (e: React.PointerEvent<HTMLDivElement>) => {
     if (dragStateRef.current && e.pointerId === dragStateRef.current.pointerId) {
       dragStateRef.current = null;
       setIsDragging(false);
+      flushDraftLayout();
     }
   };
 
   const handleAlign = (mode: MenuAlignMode) => {
+    if (isResponsivePreview) return;
     const nextElements = alignMenuElements(
       layout.elements,
       selectedIds,
       mode,
-      stageDims.w,
-      stageDims.h,
+      canonicalDims.w,
+      canonicalDims.h,
     );
     commitLayout({...layout, elements: nextElements}, true);
   };
@@ -588,7 +670,7 @@ export function MainMenuLayoutEditor({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseEditor}
             aria-label={t('player.menuLayoutCloseBtn')}
             className="inline-flex items-center gap-1 rounded-lg bg-[var(--ui-accent)] px-3 py-1.5 text-xs font-bold text-[#070A14]"
           >
@@ -616,10 +698,11 @@ export function MainMenuLayoutEditor({
             </button>
           </div>
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {[...layout.elements]
+            {[...activeElements]
               .sort((a, b) => b.z - a.z)
               .map((el) => {
                 const isSel = selectedIds.includes(el.id);
+                const isHiddenEmpty = isEmptyHiddenTitleOrSubtitle(el);
                 return (
                   <div
                     key={el.id}
@@ -649,7 +732,14 @@ export function MainMenuLayoutEditor({
                       <span className="font-mono text-[10px] opacity-70 tabular-nums">
                         Z{el.z}
                       </span>
-                      <span className="truncate font-semibold">{getDisplayText(el)}</span>
+                      <span className={`truncate font-semibold ${isHiddenEmpty ? 'opacity-60 italic' : ''}`}>
+                        {getDisplayText(el)}
+                      </span>
+                      {isHiddenEmpty && (
+                        <span className="shrink-0 rounded border border-white/15 bg-black/30 px-1 py-0.2 text-[9px] font-medium text-[var(--ui-text-muted)]">
+                          {t('player.menuLayoutHiddenWhenEmpty')}
+                        </span>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -684,14 +774,14 @@ export function MainMenuLayoutEditor({
             <div className="flex flex-wrap items-center gap-1">
               {(
                 [
-                  {mode: 'left', icon: AlignStartHorizontal, title: 'Align Left'},
-                  {mode: 'center-x', icon: AlignCenterHorizontal, title: 'Align Center X'},
-                  {mode: 'right', icon: AlignEndHorizontal, title: 'Align Right'},
-                  {mode: 'top', icon: AlignStartVertical, title: 'Align Top'},
-                  {mode: 'center-y', icon: AlignCenterVertical, title: 'Align Center Y'},
-                  {mode: 'bottom', icon: AlignEndVertical, title: 'Align Bottom'},
-                  {mode: 'distribute-x', icon: AlignHorizontalSpaceAround, title: 'Distribute X'},
-                  {mode: 'distribute-y', icon: AlignVerticalSpaceAround, title: 'Distribute Y'},
+                  {mode: 'left', icon: AlignStartHorizontal, title: t('player.menuLayoutAlignLeft')},
+                  {mode: 'center-x', icon: AlignCenterHorizontal, title: t('player.menuLayoutAlignCenterX')},
+                  {mode: 'right', icon: AlignEndHorizontal, title: t('player.menuLayoutAlignRight')},
+                  {mode: 'top', icon: AlignStartVertical, title: t('player.menuLayoutAlignTop')},
+                  {mode: 'center-y', icon: AlignCenterVertical, title: t('player.menuLayoutAlignCenterY')},
+                  {mode: 'bottom', icon: AlignEndVertical, title: t('player.menuLayoutAlignBottom')},
+                  {mode: 'distribute-x', icon: AlignHorizontalSpaceAround, title: t('player.menuLayoutDistributeX')},
+                  {mode: 'distribute-y', icon: AlignVerticalSpaceAround, title: t('player.menuLayoutDistributeY')},
                 ] as const
               ).map((item) => {
                 const Icon = item.icon;
@@ -699,10 +789,11 @@ export function MainMenuLayoutEditor({
                   <button
                     key={item.mode}
                     type="button"
+                    disabled={isResponsivePreview}
                     title={item.title}
                     aria-label={item.title}
                     onClick={() => handleAlign(item.mode)}
-                    className="rounded border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-1 text-[var(--ui-text-muted)] hover:border-[var(--ui-accent)] hover:text-[var(--ui-text)]"
+                    className="rounded border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-1 text-[var(--ui-text-muted)] hover:border-[var(--ui-accent)] hover:text-[var(--ui-text)] disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <Icon className="h-3.5 w-3.5" />
                   </button>
@@ -712,18 +803,31 @@ export function MainMenuLayoutEditor({
 
             {primaryRect && (
               <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-amber-300 tabular-nums">
-                <span>L:{primaryRect.distanceLeft}px</span>
-                <span>R:{primaryRect.distanceRight}px</span>
-                <span>T:{primaryRect.distanceTop}px</span>
-                <span>B:{primaryRect.distanceBottom}px</span>
-                <span>CX:{primaryRect.distanceCenterX}px</span>
-                <span>CY:{primaryRect.distanceCenterY}px</span>
+                <span>{t('player.menuLayoutDistLeft')}:{primaryRect.distanceLeft}px</span>
+                <span>{t('player.menuLayoutDistRight')}:{primaryRect.distanceRight}px</span>
+                <span>{t('player.menuLayoutDistTop')}:{primaryRect.distanceTop}px</span>
+                <span>{t('player.menuLayoutDistBottom')}:{primaryRect.distanceBottom}px</span>
+                <span>{t('player.menuLayoutDistCenterX')}:{primaryRect.distanceCenterX}px</span>
+                <span>{t('player.menuLayoutDistCenterY')}:{primaryRect.distanceCenterY}px</span>
                 <span className="text-[var(--ui-text-muted)]">
                   {stageDims.w}×{stageDims.h}
                 </span>
               </div>
             )}
           </div>
+
+          {isResponsivePreview && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/30 bg-amber-950/35 px-3 py-1.5 text-[11px] text-amber-200">
+              <span>{t('player.menuLayoutPreviewReadOnly')}</span>
+              <button
+                type="button"
+                onClick={() => setDevice('desktop')}
+                className="rounded border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/30"
+              >
+                {t('player.menuLayoutPreviewDesktop')}
+              </button>
+            </div>
+          )}
 
           {/* Interactive Stage with Rulers */}
           <div className="relative flex flex-1 items-center justify-center overflow-auto p-6">
@@ -770,6 +874,7 @@ export function MainMenuLayoutEditor({
                   onPointerMove={handlePointerMoveStage}
                   onPointerUp={handlePointerUpStage}
                   onPointerCancel={handlePointerUpStage}
+                  onLostPointerCapture={handlePointerUpStage}
                   className="relative overflow-hidden rounded-sm border border-[#F5B041]/40 bg-[#090B11] shadow-2xl"
                   style={{
                     width:
@@ -846,97 +951,138 @@ export function MainMenuLayoutEditor({
                   )}
 
                   {/* Positioned Menu Elements */}
-                  {layout.elements
-                    .filter((el) => el.visible)
-                    .map((el) => {
-                      const rect = resolveMenuElementRectPx(el, stageDims.w, stageDims.h);
-                      const isSel = selectedIds.includes(el.id);
-                      const isButton =
-                        el.kind !== 'title' && el.kind !== 'subtitle' && el.kind !== 'logo';
-                      const btnStyle = isButton
-                        ? getMenuButtonStyle({
-                            mainMenu,
-                            theme,
-                            unit: 0.75,
-                            isPrimary: el.kind === 'play',
-                          })
-                        : undefined;
+                  {(() => {
+                    const approxPreviewW =
+                      device === 'mobile' ? 360 : device === 'tablet' ? 680 : 780;
+                    const stageMetrics = getStageTypographyMetrics({
+                      ...resSpec,
+                      width: stageDims.w,
+                      height: stageDims.h,
+                    });
+                    const previewRatio = approxPreviewW / Math.max(1, stageDims.w);
+                    const previewUnit = stageMetrics.unit * previewRatio;
+                    return activeElements
+                      .filter((el) => el.visible)
+                      .map((el) => {
+                        const rect = resolveMenuElementRectPx(el, stageDims.w, stageDims.h);
+                        const isSel = selectedIds.includes(el.id);
+                        const isHiddenEmpty = isEmptyHiddenTitleOrSubtitle(el);
+                        const isButton =
+                          el.kind !== 'title' && el.kind !== 'subtitle' && el.kind !== 'logo';
+                        const btnStyle = isButton
+                          ? getMenuButtonStyle({
+                              mainMenu,
+                              theme,
+                              unit: previewUnit,
+                              isPrimary: el.kind === 'play',
+                            })
+                          : undefined;
 
-                      return (
-                        <div
-                          key={el.id}
-                          data-testid={`menu-item-${el.id}`}
-                          onPointerDown={(e) => handlePointerDownItem(e, el, 'move')}
-                          className={`touch-none absolute flex select-none items-center justify-center ${
-                            el.locked ? 'cursor-not-allowed' : 'cursor-move'
-                          } ${
-                            isSel
-                              ? 'outline-2 outline-dashed outline-[#F5B041]'
-                              : 'hover:outline hover:outline-1 hover:outline-white/40'
-                          }`}
-                          style={{
-                            left: `${(rect.left / stageDims.w) * 100}%`,
-                            top: `${(rect.top / stageDims.h) * 100}%`,
-                            width: `${(rect.width / stageDims.w) * 100}%`,
-                            height: `${(rect.height / stageDims.h) * 100}%`,
-                            zIndex: clampMenuZ(el.z, 10),
-                          }}
-                        >
-                          {el.kind === 'title' && (
-                            <span
-                              className="truncate px-1 font-bold"
-                              style={{color: theme.textColor, fontSize: device === 'mobile' ? '16px' : '22px'}}
-                            >
-                              {getDisplayText(el)}
-                            </span>
-                          )}
-                          {el.kind === 'subtitle' && (
-                            <span
-                              className="truncate px-1 opacity-90"
-                              style={{color: theme.textColor, fontSize: device === 'mobile' ? '11px' : '13px'}}
-                            >
-                              {getDisplayText(el)}
-                            </span>
-                          )}
-                          {el.kind === 'logo' &&
-                            (logoUrl ? (
-                              <img
-                                src={logoUrl}
-                                alt=""
-                                className="pointer-events-none h-full w-full object-contain"
+                        return (
+                          <div
+                            key={el.id}
+                            data-testid={`menu-item-${el.id}`}
+                            data-empty-hidden={isHiddenEmpty ? 'true' : undefined}
+                            onPointerDown={(e) => handlePointerDownItem(e, el, 'move')}
+                            className={`touch-none absolute flex select-none items-center justify-center ${
+                              el.locked || isResponsivePreview
+                                ? 'cursor-not-allowed'
+                                : 'cursor-move'
+                            } ${
+                              isSel
+                                ? 'outline-2 outline-dashed outline-[#F5B041]'
+                                : isHiddenEmpty
+                                  ? 'border border-dashed border-white/30 bg-black/25 hover:outline hover:outline-1 hover:outline-white/40'
+                                  : 'hover:outline hover:outline-1 hover:outline-white/40'
+                            }`}
+                            style={{
+                              left: `${(rect.left / stageDims.w) * 100}%`,
+                              top: `${(rect.top / stageDims.h) * 100}%`,
+                              width: `${(rect.width / stageDims.w) * 100}%`,
+                              height: `${(rect.height / stageDims.h) * 100}%`,
+                              zIndex: clampMenuZ(el.z, 10),
+                            }}
+                          >
+                            {el.kind === 'title' && (
+                              <div className="flex max-w-full flex-col items-center justify-center overflow-hidden px-1">
+                                <span
+                                  className={`truncate font-bold ${isHiddenEmpty ? 'opacity-45 italic' : ''}`}
+                                  style={{
+                                    color: theme.textColor,
+                                    fontSize: `${Math.max(12, Math.round(stageMetrics.menuTitlePx * previewRatio))}px`,
+                                    lineHeight: 1.15,
+                                  }}
+                                >
+                                  {getDisplayText(el)}
+                                </span>
+                                {isHiddenEmpty && (
+                                  <span className="mt-0.5 rounded bg-black/65 px-1.5 py-0.5 text-[9px] font-medium text-amber-200/85">
+                                    {t('player.menuLayoutHiddenWhenEmpty')}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {el.kind === 'subtitle' && (
+                              <div className="flex max-w-full flex-col items-center justify-center overflow-hidden px-1">
+                                <span
+                                  className={`truncate ${isHiddenEmpty ? 'opacity-45 italic' : 'opacity-90'}`}
+                                  style={{
+                                    color: theme.textColor,
+                                    fontSize: `${Math.max(10, Math.round(stageMetrics.menuSubtitlePx * previewRatio))}px`,
+                                  }}
+                                >
+                                  {getDisplayText(el)}
+                                </span>
+                                {isHiddenEmpty && (
+                                  <span className="mt-0.5 rounded bg-black/65 px-1.5 py-0.5 text-[9px] font-medium text-amber-200/85">
+                                    {t('player.menuLayoutHiddenWhenEmpty')}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {el.kind === 'logo' &&
+                              (logoUrl ? (
+                                <img
+                                  src={logoUrl}
+                                  alt=""
+                                  className="pointer-events-none h-full w-full object-contain"
+                                />
+                              ) : (
+                                <span className="rounded border border-dashed border-white/40 px-2 py-1 text-[10px] font-bold text-white/70">
+                                  LOGO
+                                </span>
+                              ))}
+                            {isButton && (
+                              <div
+                                className="tb-menu-btn pointer-events-none flex h-full w-full items-center justify-center truncate px-2 font-semibold"
+                                style={{
+                                  ...btnStyle,
+                                  fontSize: `${Math.max(
+                                    9,
+                                    Math.round(
+                                      (el.kind === 'play'
+                                        ? stageMetrics.menuBtnFontPx
+                                        : 17 * stageMetrics.unit) * previewRatio,
+                                    ),
+                                  )}px`,
+                                }}
+                              >
+                                {getDisplayText(el)}
+                              </div>
+                            )}
+
+                            {/* Resize handle */}
+                            {isSel && !el.locked && !isResponsivePreview && (
+                              <div
+                                onPointerDown={(e) => handlePointerDownItem(e, el, 'resize')}
+                                className="touch-none absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border border-[#070A14] bg-[#F5B041]"
+                                aria-hidden="true"
                               />
-                            ) : (
-                              <span className="rounded border border-dashed border-white/40 px-2 py-1 text-[10px] font-bold text-white/70">
-                                LOGO
-                              </span>
-                            ))}
-                          {isButton && (
-                            <div
-                              className="pointer-events-none flex h-full w-full items-center justify-center truncate px-2 font-semibold"
-                              style={{
-                                ...btnStyle,
-                                backgroundColor:
-                                  mainMenu.buttonBgColor || (el.kind === 'play' ? theme.accentColor : theme.dialogueBgColor),
-                                color:
-                                  mainMenu.buttonTextColor || (el.kind === 'play' ? '#070A14' : theme.textColor),
-                                fontSize: device === 'mobile' ? '11px' : '12px',
-                              }}
-                            >
-                              {getDisplayText(el)}
-                            </div>
-                          )}
-
-                          {/* Resize handle */}
-                          {isSel && !el.locked && (
-                            <div
-                              onPointerDown={(e) => handlePointerDownItem(e, el, 'resize')}
-                              className="touch-none absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border border-[#070A14] bg-[#F5B041]"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
+                            )}
+                          </div>
+                        );
+                      });
+                  })()}
                 </div>
               </div>
             </div>
@@ -1075,7 +1221,7 @@ export function MainMenuLayoutEditor({
               {/* 9-Point Anchor Grid */}
               <div>
                 <span className="mb-1.5 block text-[10px] font-semibold text-[var(--ui-text-muted)]">
-                  Anchor (9-point)
+                  {t('player.menuLayoutAnchorTitle')}
                 </span>
                 <div className="grid grid-cols-3 gap-1">
                   {MENU_ANCHORS.map((anchor) => {

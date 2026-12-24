@@ -1,4 +1,14 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  FastForward,
+  History,
+  Menu,
+  Play,
+  RotateCw,
+  X,
+} from 'lucide-react';
 import {useFullscreen} from '../hooks/useFullscreen';
 import {useProcessedVisual} from '../hooks/useProcessedVisual';
 import {useTypewriter} from '../hooks/useTypewriter';
@@ -29,6 +39,7 @@ import {
 import {getResolutionSpec, getStageTypographyMetrics} from '../utils/resolution';
 import {resolveSceneTypewriter, unlockTypewriterAudio} from '../utils/typewriterAudio';
 import {
+  resolveChoiceLabel,
   resolveNextSceneAudio,
   resolveNextSceneIndex,
 } from '../utils/virtualFs';
@@ -48,6 +59,7 @@ import {
   parseVnSaveSlots,
   resolveTextSpeedMs,
   resolveVnGameId,
+  rewindDialogueLog,
   sanitizeVariablesRecord,
   validateAndParseSaveFile,
   VN_AUTO_SAVE_SLOT,
@@ -125,7 +137,7 @@ function loadSavedSpeedPreset(prefsKey: string): VnTextSpeedPreset {
   return 'scene';
 }
 
-export function resolveEffectiveAudioForScene(
+function resolveEffectiveAudioForScene(
   project: TaleboundProject,
   sceneIndex: number,
 ): string | null {
@@ -212,6 +224,7 @@ export function GamePlayerModal({
   const [textSpeedPreset, setTextSpeedPreset] = useState<VnTextSpeedPreset>(() =>
     loadSavedSpeedPreset(buildVnPrefsStorageKey(buildVnGameKey(mainMenu.gameTitle, scenes[0]?.id))),
   );
+  const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -650,6 +663,7 @@ export function GamePlayerModal({
         ? applyVariableEffects(variables, choice.variableEffects)
         : variables;
 
+      const preChoiceLogLength = dialogueLog.length;
       let updatedLog = dialogueLog;
       if (isChoice && resolvedChoiceLabel && updatedLog.length > 0) {
         updatedLog = updatedLog.map((entry, idx) =>
@@ -661,7 +675,7 @@ export function GamePlayerModal({
         sceneIndex,
         audioAssetId: activeSceneAudioId,
         variables: sanitizeVariablesRecord(variables),
-        dialogueLogLength: updatedLog.length,
+        dialogueLogLength: preChoiceLogLength,
       };
 
       const nextIdx = resolveNextSceneIndex(scenes, sceneIndex, targetSceneId, {isChoice});
@@ -784,11 +798,12 @@ export function GamePlayerModal({
       setSceneHistory((prev) => prev.slice(0, -1));
       setActiveSceneAudioId(prevEntry.audioAssetId);
       setVariables(sanitizeVariablesRecord(prevEntry.variables));
-      setDialogueLog((prev) => prev.slice(0, Math.max(0, prevEntry.dialogueLogLength)));
+      setDialogueLog((prev) => rewindDialogueLog(prev, prevEntry.dialogueLogLength));
       setSceneIndex(prevEntry.sceneIndex);
       setSceneRunId((r) => r + 1);
     } else if (sceneIndex > 0) {
       const targetIdx = sceneIndex - 1;
+      setDialogueLog((prev) => rewindDialogueLog(prev));
       setActiveSceneAudioId(resolveEffectiveAudioForScene(project, targetIdx));
       setSceneIndex(targetIdx);
       setSceneRunId((r) => r + 1);
@@ -1434,6 +1449,7 @@ export function GamePlayerModal({
                   setImportError(null);
                   setActiveModal('load');
                 }}
+                onOpenSaveModal={() => showToast(t('player.saveOnlyInGame'))}
                 onOpenGallery={() => setActiveModal('gallery')}
                 onOpenSettings={() => setScreen('settings')}
                 onOpenCredits={() => setScreen('credits')}
@@ -1563,6 +1579,138 @@ export function GamePlayerModal({
           </div>
         </ScaledStageFrame>
       </div>
+
+      {screen === 'playing' && activeScene && activeModal === null && (
+        <div
+          data-testid="mobile-player-dock"
+          className="sm:hidden shrink-0 border-t border-[var(--ui-border)] bg-[var(--ui-surface)] px-3 py-2.5 space-y-2"
+        >
+          {resSpec.width > resSpec.height && !rotateHintDismissed && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 py-1.5 text-[11px] text-[var(--ui-text-muted)]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <RotateCw className="h-3.5 w-3.5 shrink-0 text-[var(--ui-accent-fg)]" aria-hidden="true" />
+                <span className="truncate">{t('player.rotateForBestView')}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRotateHintDismissed(true)}
+                aria-label={t('notices.closeAria')}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--ui-text-muted)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {!isTyping && hasChoices && (
+            <div className="flex max-h-32 flex-col gap-1.5 overflow-y-auto">
+              {activeChoices.map((choice) => {
+                const choiceLabel = resolveChoiceLabel(
+                  choice,
+                  activePlayerLang,
+                  project.gameLanguage,
+                ).trim();
+                if (!choiceLabel) return null;
+                return (
+                  <button
+                    key={`mobile-choice-${choice.id}`}
+                    type="button"
+                    onClick={() => {
+                      unlockTypewriterAudio();
+                      handleNextScene(choice, choiceLabel);
+                    }}
+                    className="flex min-h-[44px] w-full touch-manipulation items-center justify-between gap-2 rounded-lg border border-[var(--ui-accent-border)] bg-[var(--ui-surface-2)] px-3 py-2 text-start text-xs font-semibold text-[var(--ui-text)] transition-colors active:scale-[0.99]"
+                  >
+                    <span className="line-clamp-2">{choiceLabel}</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--ui-accent-fg)]" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!canGoBack}
+                onClick={handlePrevScene}
+                aria-label={t('player.backBtn')}
+                className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center gap-1 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 text-xs font-medium text-[var(--ui-text)] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ArrowLeft className="h-4 w-4 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAutoPlay(false);
+                  setIsSkipRead(false);
+                  setActiveModal('history');
+                }}
+                aria-label={t('player.historyBtn')}
+                className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center gap-1 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 text-xs font-medium text-[var(--ui-text)]"
+              >
+                <History className="h-4 w-4 shrink-0" />
+              </button>
+              <button
+                type="button"
+                aria-pressed={isAutoPlay}
+                onClick={handleToggleAutoPlay}
+                aria-label={isAutoPlay ? t('player.autoPlayActive') : t('player.autoPlay')}
+                className={`inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center gap-1 rounded-lg border px-2.5 text-xs font-medium ${
+                  isAutoPlay
+                    ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-soft)] text-[var(--ui-accent-fg)]'
+                    : 'border-[var(--ui-border)] bg-[var(--ui-surface-2)] text-[var(--ui-text)]'
+                }`}
+              >
+                <Play className="h-4 w-4 shrink-0" />
+              </button>
+              <button
+                type="button"
+                aria-pressed={isSkipRead}
+                onClick={handleToggleSkipRead}
+                aria-label={isSkipRead ? t('player.skipReadActive') : t('player.skipRead')}
+                className={`inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center gap-1 rounded-lg border px-2.5 text-xs font-medium ${
+                  isSkipRead
+                    ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-soft)] text-[var(--ui-accent-fg)]'
+                    : 'border-[var(--ui-border)] bg-[var(--ui-surface-2)] text-[var(--ui-text)]'
+                }`}
+              >
+                <FastForward className="h-4 w-4 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAutoPlay(false);
+                  setIsSkipRead(false);
+                  setActiveModal('menu');
+                }}
+                aria-label={t('player.menuBtn')}
+                className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center gap-1 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 text-xs font-medium text-[var(--ui-text)]"
+              >
+                <Menu className="h-4 w-4 shrink-0" />
+              </button>
+            </div>
+
+            {(isTyping || !hasChoices) && (
+              <button
+                type="button"
+                onClick={(e) => handleAdvanceOrComplete(e.detail)}
+                className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-lg bg-[var(--ui-accent)] px-3.5 text-xs font-semibold text-[var(--ui-accent-text)] transition-transform active:scale-95"
+              >
+                <span>
+                  {isTyping
+                    ? t('player.completeText')
+                    : linearNextResult === 'ended'
+                      ? t('player.finishStory')
+                      : t('player.nextScene')}
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

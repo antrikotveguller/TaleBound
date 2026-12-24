@@ -117,7 +117,7 @@ describe('AppIdentityEditorModal', () => {
     act(() => {
       tabs[3].click();
     });
-    expect(container.textContent).toContain('Salt Okunur Web App Manifest Taslağı');
+    expect(container.textContent).toContain('Salt Okunur Web App Manifest Önizlemesi');
     expect(container.textContent).toContain('"schema_ready_for_pwa": true');
   });
 

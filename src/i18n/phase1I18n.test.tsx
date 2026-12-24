@@ -88,12 +88,12 @@ describe('i18n Phase 1 fixes', () => {
     expect(container.textContent).toContain('Son Güncelleme Tarihi:');
     expect(container.textContent).toContain('Yürürlük Tarihi:');
 
-    for (const [lang, expectedUpdated, expectedEffective] of [
-      ['en', 'Last Updated:', 'Effective Date:'],
-      ['ru', 'Дата последнего обновления:', 'Дата вступления в силу:'],
-      ['es', 'Última actualización:', 'Fecha de entrada en vigor:'],
-      ['fr', 'Dernière mise à jour :', 'Date d’entrée en vigueur :'],
-      ['ja', '最終更新日:', '発効日:'],
+    for (const [lang, expectedUpdated, expectedEffective, expectedSection] of [
+      ['en', 'Last Updated:', 'Effective Date:', 'PART 1 — TERMS OF USE & LICENSE'],
+      ['ru', 'Дата последнего обновления:', 'Дата вступления в силу:', 'РАЗДЕЛ 1 — УСЛОВИЯ ИСПОЛЬЗОВАНИЯ И ЛИЦЕНЗИЯ'],
+      ['es', 'Última actualización:', 'Fecha de entrada en vigor:', 'PARTE 1 — CONDICIONES DE USO Y LICENCIA'],
+      ['fr', 'Dernière mise à jour :', 'Date d’entrée en vigueur :', 'PARTIE 1 — CONDITIONS D’UTILISATION ET LICENCE'],
+      ['ja', '最終更新日:', '発効日:', '第1部 — 利用規約およびライセンス'],
     ] as const) {
       act(() => {
         root.render(
@@ -104,8 +104,11 @@ describe('i18n Phase 1 fixes', () => {
       });
       expect(container.textContent).toContain(expectedUpdated);
       expect(container.textContent).toContain(expectedEffective);
+      expect(container.textContent).toContain(expectedSection);
       expect(container.textContent).not.toContain('Son Güncelleme Tarihi:');
       expect(container.textContent).not.toContain('Yürürlük Tarihi:');
+      expect(container.textContent).not.toContain('BÖLMƏ 1');
+      expect(container.textContent).not.toContain('BÖLÜM 1');
     }
   });
 

@@ -571,7 +571,8 @@ const EXPORT_STYLESHEET_CSS = `    *, *::before, *::after { box-sizing: border-b
       text-align: center;
     }
     .tb-menu-btn:disabled {
-      opacity: 0.42;
+      opacity: 0.68;
+      filter: saturate(0.55);
       cursor: not-allowed;
     }
     .tb-menu-logo-img {

@@ -23,7 +23,7 @@ import {
 } from './runtimeLabels';
 import {buildVnGameKey, resolveVnGameId, VN_GAME_VERSION_DEFAULT} from '../vnPlayerEngine';
 import {sanitizeMenuLayout} from '../menuLayout';
-import {isRtlLanguageCode} from '../../data/turkicLanguages';
+import {isRtlLanguageCode} from '../gameLanguages';
 
 const JSON_SCRIPT_ESCAPE_MAP: Record<string, string> = {
   '<': '\\u003c',
@@ -309,6 +309,10 @@ export function buildStandaloneGameHtml(
       if (pwa.appleTouchIconHref) {
         const href = escapeHtmlDoubleQuotedAttr(sanitizeRelativeAssetRef(pwa.appleTouchIconHref, './assets/icons/apple-touch-icon.png'));
         pwaMetaTags.push(`  <link rel="apple-touch-icon" sizes="180x180" href="${href}" />`);
+      }
+      if (pwa.splashImageHref) {
+        const href = escapeHtmlDoubleQuotedAttr(sanitizeRelativeAssetRef(pwa.splashImageHref, './assets/icons/splash-screen.png'));
+        pwaMetaTags.push(`  <link rel="apple-touch-startup-image" href="${href}" />`);
       }
       pwaClientTag = `\n  <script defer src="${clientSrc}"></script>`;
     }

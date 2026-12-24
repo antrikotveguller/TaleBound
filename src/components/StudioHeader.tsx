@@ -41,7 +41,7 @@ interface StudioHeaderProps {
   onRequestNewProject: () => void;
 }
 
-const LOGO_SRC = `${import.meta.env.BASE_URL}assets/aistudio/file_000000009bdc821086d998b6b4c53905_7794be7e.png`;
+const LOGO_SRC = `${import.meta.env.BASE_URL}icons/icon-192.png`;
 
 const QUICK_THEME_OPTIONS: Array<{
   id: UiThemeId;
@@ -178,7 +178,7 @@ export function StudioHeader({
           </div>
           <span
             dir="ltr"
-            className="font-display min-w-0 truncate text-[15px] font-bold tracking-tight text-[var(--ui-text)] whitespace-nowrap bidi-isolate sm:text-lg"
+            className="font-display shrink-0 text-[15px] font-bold tracking-tight text-[var(--ui-text)] whitespace-nowrap bidi-isolate sm:text-lg"
           >
             {t('appName')}
           </span>
@@ -197,7 +197,7 @@ export function StudioHeader({
                 aria-live="polite"
                 title={statusLabel}
                 aria-label={statusLabel}
-                className="hidden min-[390px]:inline-flex min-w-0 items-center gap-1 rounded-md bg-[var(--ui-surface-2)]/70 px-1.5 py-0.5 text-[11px] font-medium text-[var(--ui-text-muted)] whitespace-nowrap sm:gap-1.5 sm:px-2 sm:text-xs"
+                className="hidden min-[430px]:inline-flex min-w-0 items-center gap-1 rounded-md bg-[var(--ui-surface-2)]/70 px-1.5 py-0.5 text-[11px] font-medium text-[var(--ui-text-muted)] whitespace-nowrap sm:gap-1.5 sm:px-2 sm:text-xs"
               >
                 {saveStatus === 'saving' && (
                   <>
@@ -242,7 +242,7 @@ export function StudioHeader({
           <button
             type="button"
             onClick={onOpenPlayer}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ui-accent)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ui-accent-text)] transition-colors hover:bg-[var(--ui-accent-hover)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] sm:px-3.5 sm:py-2 sm:text-xs"
+            className="inline-flex min-h-[44px] sm:min-h-0 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ui-accent)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ui-accent-text)] transition-colors hover:bg-[var(--ui-accent-hover)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] sm:px-3.5 sm:py-2 sm:text-xs"
           >
             <Play className="h-3.5 w-3.5 shrink-0" />
             <span>{t('header.previewGame')}</span>
@@ -254,7 +254,7 @@ export function StudioHeader({
               onClick={handleInstallClick}
               aria-label={t('header.installAppAria')}
               title={t('header.installApp')}
-              className="hidden min-[390px]:inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--ui-accent-border)] bg-[var(--ui-accent-soft)] px-2 py-1.5 text-[11px] font-semibold text-[var(--ui-accent-fg)] transition-colors hover:bg-[var(--ui-accent)] hover:text-[var(--ui-accent-text)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] sm:px-2.5 sm:py-2 sm:text-xs"
+              className="hidden min-[430px]:inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--ui-accent-border)] bg-[var(--ui-accent-soft)] px-2 py-1.5 text-[11px] font-semibold text-[var(--ui-accent-fg)] transition-colors hover:bg-[var(--ui-accent)] hover:text-[var(--ui-accent-text)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] sm:px-2.5 sm:py-2 sm:text-xs"
             >
               <Smartphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden lg:inline">{t('header.installApp')}</span>
@@ -267,7 +267,7 @@ export function StudioHeader({
             aria-pressed={isFullscreen}
             aria-label={isFullscreen ? t('resolution.exitFullscreen') : t('resolution.fullscreen')}
             title={isFullscreen ? t('resolution.exitFullscreen') : t('resolution.fullscreen')}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] sm:px-2.5 sm:py-2 sm:text-xs ${
+            className={`inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] sm:px-2.5 sm:py-2 sm:text-xs ${
               isFullscreen
                 ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-soft)] text-[var(--ui-accent-fg)]'
                 : 'border-[var(--ui-border)] bg-[var(--ui-surface-2)] text-[var(--ui-text)] hover:border-[var(--ui-accent-border)] hover:bg-[var(--ui-surface-hover)]'
@@ -292,14 +292,14 @@ export function StudioHeader({
               aria-haspopup="menu"
               aria-controls={menuId}
               aria-label={t('header.menuAria')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] sm:px-3 sm:py-2 sm:text-xs ${
+              className={`inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] sm:px-3 sm:py-2 sm:text-xs ${
                 isMenuOpen
                   ? 'border-[var(--ui-accent)] bg-[var(--ui-surface-hover)] text-[var(--ui-text)]'
                   : 'border-[var(--ui-border)] bg-[var(--ui-surface-2)] text-[var(--ui-text)] hover:border-[var(--ui-accent-border)] hover:bg-[var(--ui-surface-hover)]'
               }`}
             >
               <Menu className="h-3.5 w-3.5 shrink-0 text-[var(--ui-accent-fg)]" />
-              <span className="hidden min-[360px]:inline">{t('header.menuBtn')}</span>
+              <span className="hidden min-[430px]:inline">{t('header.menuBtn')}</span>
             </button>
 
             {isMenuOpen && (

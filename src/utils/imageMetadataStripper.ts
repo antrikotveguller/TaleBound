@@ -351,21 +351,178 @@ function stripWebpMetadata(bytes: Uint8Array): MetadataStripResult {
   return {bytes: out, stripped: true, status: 'stripped'};
 }
 
+function bytesMatchAscii(bytes: Uint8Array, pos: number, expected: string): boolean {
+  if (pos + expected.length > bytes.length) return false;
+  for (let i = 0; i < expected.length; i += 1) {
+    if (bytes[pos + i] !== expected.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+function skipGifSubBlocks(bytes: Uint8Array, startPos: number): number {
+  let cur = startPos;
+  while (cur < bytes.length) {
+    const subLen = bytes[cur];
+    cur += 1;
+    if (subLen === 0) {
+      return cur;
+    }
+    if (cur + subLen > bytes.length) {
+      return -1;
+    }
+    cur += subLen;
+  }
+  return -1;
+}
+
+function stripGifMetadata(bytes: Uint8Array): MetadataStripResult {
+  if (
+    bytes.length < 14 ||
+    (!bytesMatchAscii(bytes, 0, 'GIF89a') && !bytesMatchAscii(bytes, 0, 'GIF87a'))
+  ) {
+    return {
+      bytes: new Uint8Array(bytes),
+      stripped: false,
+      status: 'failed',
+      reason: 'GIF başlığı geçersiz veya kesilmiş; metaveri temizlenemedi.',
+    };
+  }
+
+  const lsdPacked = bytes[10];
+  const hasGct = (lsdPacked & 0x80) !== 0;
+  const gctSize = hasGct ? 3 * (1 << ((lsdPacked & 0x07) + 1)) : 0;
+  let pos = 13 + gctSize;
+  if (pos > bytes.length) {
+    return {
+      bytes: new Uint8Array(bytes),
+      stripped: false,
+      status: 'failed',
+      reason: 'GIF renk tablosu kesilmiş; orijinal dosya değiştirilmeden korundu.',
+    };
+  }
+
+  const chunks: Uint8Array[] = [bytes.subarray(0, pos)];
+  let stripped = false;
+  let sawTrailer = false;
+
+  while (pos < bytes.length) {
+    const blockId = bytes[pos];
+
+    if (blockId === 0x3b) {
+      chunks.push(bytes.subarray(pos, pos + 1));
+      pos += 1;
+      sawTrailer = true;
+      break;
+    }
+
+    if (blockId === 0x2c) {
+      // Image Descriptor (10 bytes: 0x2C + 9B descriptor)
+      if (pos + 10 > bytes.length) {
+        return {
+          bytes: new Uint8Array(bytes),
+          stripped: false,
+          status: 'failed',
+          reason: 'GIF görüntü tanımlayıcısı kesilmiş; orijinal dosya değiştirilmeden korundu.',
+        };
+      }
+      const imgPacked = bytes[pos + 9];
+      const hasLct = (imgPacked & 0x80) !== 0;
+      const lctSize = hasLct ? 3 * (1 << ((imgPacked & 0x07) + 1)) : 0;
+      const lzwCodePos = pos + 10 + lctSize;
+      if (lzwCodePos + 1 > bytes.length) {
+        return {
+          bytes: new Uint8Array(bytes),
+          stripped: false,
+          status: 'failed',
+          reason: 'GIF kare piksel verisi kesilmiş; orijinal dosya değiştirilmeden korundu.',
+        };
+      }
+      const nextPos = skipGifSubBlocks(bytes, lzwCodePos + 1);
+      if (nextPos < 0) {
+        return {
+          bytes: new Uint8Array(bytes),
+          stripped: false,
+          status: 'failed',
+          reason: 'GIF görüntü alt blokları bozuk veya kesilmiş; orijinal dosya değiştirilmeden korundu.',
+        };
+      }
+      chunks.push(bytes.subarray(pos, nextPos));
+      pos = nextPos;
+      continue;
+    }
+
+    if (blockId === 0x21) {
+      if (pos + 2 >= bytes.length) {
+        return {
+          bytes: new Uint8Array(bytes),
+          stripped: false,
+          status: 'failed',
+          reason: 'GIF uzantı başlığı kesilmiş; orijinal dosya değiştirilmeden korundu.',
+        };
+      }
+      const label = bytes[pos + 1];
+      const nextPos = skipGifSubBlocks(bytes, pos + 2);
+      if (nextPos < 0) {
+        return {
+          bytes: new Uint8Array(bytes),
+          stripped: false,
+          status: 'failed',
+          reason: 'GIF uzantı blokları bozuk veya kesilmiş; orijinal dosya değiştirilmeden korundu.',
+        };
+      }
+
+      const isCommentExt = label === 0xfe;
+      const isXmpAppExt =
+        label === 0xff &&
+        bytes[pos + 2] === 11 &&
+        pos + 14 <= nextPos &&
+        bytesMatchAscii(bytes, pos + 3, 'XMP Data');
+
+      if (isCommentExt || isXmpAppExt) {
+        stripped = true;
+      } else {
+        chunks.push(bytes.subarray(pos, nextPos));
+      }
+      pos = nextPos;
+      continue;
+    }
+
+    return {
+      bytes: new Uint8Array(bytes),
+      stripped: false,
+      status: 'failed',
+      reason: 'GIF blok yapısı tanınamadı; orijinal dosya değiştirilmeden korundu.',
+    };
+  }
+
+  if (!sawTrailer) {
+    return {
+      bytes: new Uint8Array(bytes),
+      stripped: false,
+      status: 'failed',
+      reason: 'GIF sonlandırma baytı (;) bulunamadı; orijinal dosya değiştirilmeden korundu.',
+    };
+  }
+
+  if (!stripped) {
+    return {bytes: new Uint8Array(bytes), stripped: false, status: 'clean'};
+  }
+
+  const totalLen = chunks.reduce((sum, part) => sum + part.byteLength, 0);
+  const out = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const part of chunks) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return {bytes: out, stripped: true, status: 'stripped'};
+}
+
 export async function stripImageMetadataFromBlob(
   blob: Blob,
   mimeType: string,
 ): Promise<BlobMetadataStripResult> {
   const normalizedMime = mimeType.split(';')[0].trim().toLowerCase();
-
-  if (normalizedMime === 'image/gif') {
-    return {
-      blob,
-      stripped: false,
-      status: 'unsupported',
-      reason:
-        'GIF biçiminde kayıpsız metaveri temizleme desteklenmiyor; animasyon karelerini korumak için orijinal dosya değiştirilmeden saklandı.',
-    };
-  }
 
   if (normalizedMime === 'image/avif') {
     return {
@@ -380,7 +537,8 @@ export async function stripImageMetadataFromBlob(
   if (
     normalizedMime !== 'image/jpeg' &&
     normalizedMime !== 'image/png' &&
-    normalizedMime !== 'image/webp'
+    normalizedMime !== 'image/webp' &&
+    normalizedMime !== 'image/gif'
   ) {
     return {
       blob,
@@ -406,7 +564,9 @@ export async function stripImageMetadataFromBlob(
         ? stripJpegMetadata(raw)
         : normalizedMime === 'image/png'
           ? stripPngMetadata(raw)
-          : stripWebpMetadata(raw);
+          : normalizedMime === 'image/webp'
+            ? stripWebpMetadata(raw)
+            : stripGifMetadata(raw);
 
     if (!result.stripped) {
       return {

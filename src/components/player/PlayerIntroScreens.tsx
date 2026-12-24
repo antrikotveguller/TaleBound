@@ -43,7 +43,8 @@ export function PlayerIntroScreens({
   if (screen === 'engine-intro') {
     return (
       <div
-        aria-label="TaleBound Engine Intro"
+        data-testid="engine-intro-screen"
+        aria-label={t('player.engineIntroAria')}
         onClick={onSkipCurrentIntro}
         style={{
           fontFamily: '"Plus Jakarta Sans", sans-serif',
@@ -71,19 +72,19 @@ export function PlayerIntroScreens({
                   style={{fontSize: `${Math.round(30 * unit)}px`}}
                   className="font-bold tracking-tight text-[#EED9B7]"
                 >
-                  TaleBound
+                  {t('appName')}
                 </span>
                 <span
                   style={{fontSize: `${Math.round(12 * unit)}px`}}
                   className="mt-2 text-[#CE975A]"
                 >
-                  Visual Novel Engine
+                  {t('player.engineIntroSubtitle')}
                 </span>
               </div>
             ) : (
               <img
                 src={LOGO_CANDIDATES[logoCandidateIdx]}
-                alt="TaleBound pixel art logo"
+                alt={t('splash.logoAlt')}
                 referrerPolicy="no-referrer"
                 onError={handleEngineLogoImgError}
                 style={{

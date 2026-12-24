@@ -746,7 +746,7 @@ export function SceneCharacterMotionPanel({
                           type="button"
                           onClick={() => {
                             const created = onAddStageLocation(
-                              newLocLabel || 'Konum A',
+                              newLocLabel || t('locations.defaultLabelA'),
                               newLocPath,
                               activeCharacter.startX,
                               activeCharacter.startY,
@@ -765,7 +765,7 @@ export function SceneCharacterMotionPanel({
                           type="button"
                           onClick={() => {
                             const created = onAddStageLocation(
-                              newLocLabel || 'Konum B',
+                              newLocLabel || t('locations.defaultLabelB'),
                               newLocPath,
                               activeCharacter.endX,
                               activeCharacter.endY,

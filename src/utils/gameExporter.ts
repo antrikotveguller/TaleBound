@@ -25,6 +25,7 @@ import type {
 import {buildStandaloneGameHtml} from './export/htmlBuilder';
 import {
   buildPwaClientScript,
+  buildPwaHostingHeaders,
   buildPwaManifest,
   buildPwaOfflineHtml,
   buildPwaReadmeTxt,
@@ -266,6 +267,11 @@ async function prepareAndExportGamePackage(
       strictMissingAssets: options?.strictMissingAssets,
       skipFullPayloadReparse: true,
     });
+
+    recordMap.clear();
+    encodedByHash.clear();
+    zipPathByHash.clear();
+    usedZipAssetPaths.clear();
 
     throwIfExportAborted(signal);
     const fallbackSlug = getFallbackExportSlug(projectForExport.gameLanguage);
@@ -541,6 +547,7 @@ export async function buildPwaGamePackage(
     const favicon32Path = findIconPath('favicon-32x32.png');
     const favicon48Path = findIconPath('favicon-48x48.png');
     const appleTouchPath = findIconPath('apple-touch-icon.png');
+    const splashPath = findIconPath('splash-screen.png');
     const icon192Path = findIconPath('icon-192.png');
 
     const offlineHtml = config.includeOfflinePage
@@ -606,6 +613,7 @@ export async function buildPwaGamePackage(
           favicon32Href: favicon32Path ? `./${favicon32Path}` : undefined,
           favicon48Href: favicon48Path ? `./${favicon48Path}` : undefined,
           appleTouchIconHref: appleTouchPath ? `./${appleTouchPath}` : undefined,
+          splashImageHref: splashPath ? `./${splashPath}` : undefined,
           pwaClientScriptSrc: './pwa-client.js',
         },
       },
@@ -623,11 +631,13 @@ export async function buildPwaGamePackage(
       iconPaths: iconEntries.map((i) => i.path),
       lang: projectForExport.gameLanguage,
     });
+    const headersTxt = buildPwaHostingHeaders({allowGoogleFonts});
 
     rootFolder.file('styles.css', cssText, {compression: 'DEFLATE'});
     rootFolder.file('runtime.js', runtimeJs, {compression: 'DEFLATE'});
     rootFolder.file('pwa-client.js', pwaClientCode, {compression: 'DEFLATE'});
     rootFolder.file('manifest.webmanifest', manifestJson, {compression: 'DEFLATE'});
+    rootFolder.file('_headers', headersTxt, {compression: 'DEFLATE'});
     rootFolder.file('sw.js', swCode, {compression: 'DEFLATE'});
     if (offlineHtml) {
       rootFolder.file('offline.html', offlineHtml, {compression: 'DEFLATE'});
