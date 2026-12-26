@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -7,7 +7,6 @@ import {
   Languages,
   Maximize2,
   Minimize2,
-  Pause,
   Play,
   Volume2,
   VolumeX,
@@ -20,7 +19,6 @@ import {
 import {useFullscreen} from '../hooks/useFullscreen';
 import {useProcessedVisual} from '../hooks/useProcessedVisual';
 import {useSplitDrag} from '../hooks/useSplitDrag';
-import {useTypewriter} from '../hooks/useTypewriter';
 import {getLanguageDirection} from '../utils/gameLanguages';
 import {useI18n} from '../i18n/I18nContext';
 import {
@@ -44,6 +42,8 @@ import {getMenuButtonGroupAlignItems, getMenuButtonStyle} from '../utils/menuBut
 import {EffectCompareState} from './DitherLabPanel';
 import {ScaledStageFrame} from './ScaledStageFrame';
 import {GenreStageBackdrop, ScenePreviewStage} from './ScenePreviewStage';
+import {TypewriterText, TypewriterTextHandle} from './TypewriterText';
+import {PreviewAudioBar} from './preview/PreviewAudioBar';
 import {PointPickTarget} from './steps/StepSceneEditor';
 
 interface LivePreviewPanelProps {
@@ -145,7 +145,7 @@ function resolveSceneAudioAssetId(
   return {assetId: null, sourceLabel: t('preview.audioNoPrevious')};
 }
 
-export function LivePreviewPanel({
+export const LivePreviewPanel = memo(function LivePreviewPanel({
   project,
   currentStep,
   assetMetas,
@@ -174,8 +174,8 @@ export function LivePreviewPanel({
   const {draggingAsset, endAssetDrag} = useDragAsset();
   const {theme, mainMenu} = project;
 
-  const resSpec = getResolutionSpec(project.resolution);
-  const metrics = getStageTypographyMetrics(resSpec);
+  const resSpec = useMemo(() => getResolutionSpec(project.resolution), [project.resolution]);
+  const metrics = useMemo(() => getStageTypographyMetrics(resSpec), [resSpec]);
   const unit = metrics.unit;
   const isPortrait = resSpec.height > resSpec.width;
 
@@ -285,13 +285,8 @@ export function LivePreviewPanel({
   const {isFullscreen, toggleFullscreen, exitFullscreen} = useFullscreen(previewFsRef);
 
   // Audio player state synced with project.audioSettings
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [localMuted, setLocalMuted] = useState(project.audioSettings.muted);
   const [localVolumePct, setLocalVolumePct] = useState(project.audioSettings.volume);
-  const [audioTime, setAudioTime] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(0);
-  const [audioError, setAudioError] = useState<string | null>(null);
 
   const isMuted = onUpdateAudioSettings ? project.audioSettings.muted : localMuted;
   const volumePct = onUpdateAudioSettings ? project.audioSettings.volume : localVolumePct;
@@ -410,111 +405,41 @@ export function LivePreviewPanel({
     ? assetMetas.find((m) => m.assetId === resolvedAudio.assetId)
     : undefined;
 
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
-    setIsPlaying(false);
-    setAudioTime(0);
-    setAudioDuration(0);
-    setAudioError(null);
-  }, [activeMusicUrl]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.muted = isMuted;
-    audio.volume = volumeNormalized;
-  }, [isMuted, volumeNormalized, activeMusicUrl]);
-
-  useEffect(() => {
-    return () => {
-      const audio = audioRef.current;
-      if (audio) {
-        audio.pause();
-        audio.removeAttribute('src');
-        audio.load();
+  const setMutedState = useCallback(
+    (nextMuted: boolean) => {
+      if (onUpdateAudioSettings) {
+        onUpdateAudioSettings({muted: nextMuted});
+      } else {
+        setLocalMuted(nextMuted);
       }
-    };
-  }, []);
+    },
+    [onUpdateAudioSettings],
+  );
 
-  const setMutedState = (nextMuted: boolean) => {
-    if (onUpdateAudioSettings) {
-      onUpdateAudioSettings({muted: nextMuted});
+  const setVolumeState = useCallback(
+    (nextVol: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
+      if (onUpdateAudioSettings) {
+        onUpdateAudioSettings({volume: clamped, muted: clamped === 0});
+      } else {
+        setLocalVolumePct(clamped);
+        setLocalMuted(clamped === 0);
+      }
+    },
+    [onUpdateAudioSettings],
+  );
+
+  const toggleMute = useCallback(() => {
+    if (isMuted && volumePct === 0) {
+      setVolumeState(50);
     } else {
-      setLocalMuted(nextMuted);
+      setMutedState(!isMuted);
     }
-    if (audioRef.current) {
-      audioRef.current.muted = nextMuted;
-    }
-  };
-
-  const setVolumeState = (nextVol: number) => {
-    const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
-    if (onUpdateAudioSettings) {
-      onUpdateAudioSettings({volume: clamped, muted: clamped === 0 ? true : false});
-    } else {
-      setLocalVolumePct(clamped);
-      setLocalMuted(clamped === 0);
-    }
-    if (audioRef.current) {
-      audioRef.current.volume = clamped / 100;
-      audioRef.current.muted = clamped === 0;
-    }
-  };
-
-  const togglePlay = async () => {
-    const audio = audioRef.current;
-    if (!audio || !activeMusicUrl) return;
-
-    setAudioError(null);
-    if (isPlaying) {
-      audio.pause();
-      setIsPlaying(false);
-      return;
-    }
-
-    try {
-      audio.muted = isMuted;
-      audio.volume = volumeNormalized;
-      await audio.play();
-      setIsPlaying(true);
-    } catch {
-      setIsPlaying(false);
-      setAudioError(t('preview.audioError'));
-    }
-  };
-
-  const toggleMute = () => {
-    setMutedState(!isMuted);
-  };
-
-  const formatAudioSec = (sec: number) => {
-    if (!Number.isFinite(sec) || sec <= 0) return '0:00';
-    const mins = Math.floor(sec / 60);
-    const rem = Math.floor(sec % 60);
-    return `${mins}:${rem.toString().padStart(2, '0')}`;
-  };
+  }, [isMuted, volumePct, setMutedState, setVolumeState]);
 
   const dialogueBackground = hexToRgba(theme.dialogueBgColor, theme.dialogueOpacity);
   const themeSampleText = t('preview.defaultDialoguePlaceholder');
-
-  const {
-    visibleText: themeTypedText,
-    isTyping: isThemeTyping,
-    completeNow: completeThemeTyping,
-  } = useTypewriter({
-    text: themeSampleText,
-    enabled: previewMode === 'theme',
-    active: !isSplashActive && previewMode === 'theme',
-    speedMs: theme.typewriterSpeedMs,
-    soundId: theme.typewriterSound,
-    muted: isMuted || !themeAudioArmed,
-    volume: volumeNormalized,
-    runKey: `${theme.genreId}-${theme.typewriterSound}-${theme.typewriterSpeedMs}-${themeReplayCount}`,
-  });
+  const themeTypewriterRef = useRef<TypewriterTextHandle | null>(null);
 
   const nonFullscreenBoxClass = isPortrait
     ? 'relative h-[min(64vh,520px)] w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-stage-backdrop)] p-2'
@@ -1534,8 +1459,8 @@ export function LivePreviewPanel({
                         onClick={() => {
                           unlockTypewriterAudio();
                           setThemeAudioArmed(true);
-                          if (isThemeTyping) {
-                            completeThemeTyping();
+                          if (themeTypewriterRef.current?.isTyping()) {
+                            themeTypewriterRef.current.completeNow();
                           } else {
                             setThemeReplayCount((c) => c + 1);
                           }
@@ -1575,16 +1500,18 @@ export function LivePreviewPanel({
                           className="leading-relaxed"
                           style={{fontSize: `${metrics.dialogueFontPx}px`, minHeight: '2.6em'}}
                         >
-                          {themeTypedText}
-                          {isThemeTyping && (
-                            <span
-                              aria-hidden="true"
-                              className="ms-0.5 inline-block animate-pulse font-bold"
-                              style={{color: theme.accentColor}}
-                            >
-                              ▍
-                            </span>
-                          )}
+                          <TypewriterText
+                            ref={themeTypewriterRef}
+                            text={themeSampleText}
+                            enabled={previewMode === 'theme'}
+                            active={!isSplashActive && previewMode === 'theme'}
+                            speedMs={theme.typewriterSpeedMs}
+                            soundId={theme.typewriterSound}
+                            muted={isMuted || !themeAudioArmed}
+                            volume={volumeNormalized}
+                            runKey={`${theme.genreId}-${theme.typewriterSound}-${theme.typewriterSpeedMs}-${themeReplayCount}`}
+                            cursorColor={theme.accentColor}
+                          />
                         </p>
                       </div>
                     </div>
@@ -1671,94 +1598,16 @@ export function LivePreviewPanel({
       )}
 
       {/* Explicit Audio Test Bar inside Preview Panel */}
-      <div className="mt-3.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-3">
-        {activeMusicUrl && (
-          <audio
-            ref={audioRef}
-            src={activeMusicUrl}
-            preload="metadata"
-            loop
-            onLoadedMetadata={(e) => setAudioDuration(e.currentTarget.duration)}
-            onTimeUpdate={(e) => setAudioTime(e.currentTarget.currentTime)}
-            onEnded={() => setIsPlaying(false)}
-            onError={() => {
-              setIsPlaying(false);
-              setAudioError(t('preview.audioError'));
-            }}
-          />
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <button
-              type="button"
-              disabled={!activeMusicUrl}
-              onClick={togglePlay}
-              aria-label={isPlaying ? t('preview.pauseMusicAria') : t('preview.playMusicAria')}
-              className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)] ${
-                activeMusicUrl
-                  ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-text)] hover:bg-[var(--ui-accent-hover)]'
-                  : 'cursor-not-allowed border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-text-subtle)]'
-              }`}
-            >
-              {isPlaying ? (
-                <>
-                  <Pause className="h-3.5 w-3.5" />
-                  <span>{t('preview.pauseMusic')}</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5" />
-                  <span>{t('preview.playMusic')}</span>
-                </>
-              )}
-            </button>
-
-            <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-[var(--ui-text)]">
-                {activeMusicMeta
-                  ? activeMusicMeta.fileName
-                  : previewMode === 'scene'
-                    ? resolvedAudio.sourceLabel
-                    : t('preview.noMenuMusic')}
-              </div>
-              <div className="text-[11px] text-[var(--ui-text-muted)] tabular-nums">
-                {activeMusicUrl
-                  ? `${formatAudioSec(audioTime)} / ${formatAudioSec(audioDuration)} · ${resolvedAudio.sourceLabel || t('preview.loopActive')}`
-                  : previewMode === 'scene'
-                    ? t('preview.sceneAudioHint')
-                    : t('preview.menuAudioHint')}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              aria-label={t('preview.volumeLabel')}
-              value={isMuted ? 0 : volumePct}
-              onChange={(e) => setVolumeState(Number(e.target.value))}
-              className="touch-none hidden h-1.5 w-20 cursor-pointer accent-[var(--ui-accent)] sm:block"
-            />
-            <span className="font-studio-mono hidden text-[11px] text-[var(--ui-text-muted)] tabular-nums sm:inline">
-              {isMuted ? '0%' : `${volumePct}%`}
-            </span>
-            <button
-              type="button"
-              onClick={toggleMute}
-              aria-label={isMuted ? t('preview.unmuteAria') : t('preview.muteAria')}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-text-muted)] transition-colors hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-text)]"
-            >
-              {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-
-        {audioError && <p className="mt-2 text-xs text-[var(--ui-danger-text)]">{audioError}</p>}
-      </div>
+      <PreviewAudioBar
+        activeMusicUrl={activeMusicUrl}
+        activeMusicMeta={activeMusicMeta}
+        sourceLabel={resolvedAudio.sourceLabel}
+        previewMode={previewMode}
+        isMuted={isMuted}
+        volumePct={volumePct}
+        onSetMuted={setMutedState}
+        onSetVolume={setVolumeState}
+      />
     </aside>
   );
-}
+});

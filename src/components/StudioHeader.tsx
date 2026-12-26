@@ -1,4 +1,4 @@
-import {useEffect, useId, useRef, useState} from 'react';
+import {memo, useEffect, useId, useRef, useState} from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -66,7 +66,7 @@ function renderBidiSafeLabel(label: string) {
   );
 }
 
-export function StudioHeader({
+export const StudioHeader = memo(function StudioHeader({
   saveStatus,
   uiTheme,
   onChangeUiTheme,
@@ -502,4 +502,4 @@ export function StudioHeader({
       )}
     </header>
   );
-}
+});

@@ -1,11 +1,37 @@
 import {SceneItem, ThemeSettings, TypewriterSoundId} from '../types/project';
 
+const MIN_KEY_SOUND_INTERVAL_MS = 20;
+
 let sharedAudioCtx: AudioContext | null = null;
 let sharedNoiseBuffer: AudioBuffer | null = null;
 let testBurstTimers: number[] = [];
+let lastKeySoundAtMs = -Infinity;
+let lifecycleListenersAttached = false;
 
 interface WindowWithWebkitAudio extends Window {
   webkitAudioContext?: typeof AudioContext;
+}
+
+function getNowMs(): number {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return performance.now();
+  }
+  return Date.now();
+}
+
+function attachAudioLifecycleListeners(): void {
+  if (lifecycleListenersAttached) return;
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  lifecycleListenersAttached = true;
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      suspendTypewriterAudio();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    suspendTypewriterAudio();
+  });
 }
 
 function getAudioContext(): AudioContext | null {
@@ -13,9 +39,12 @@ function getAudioContext(): AudioContext | null {
   const AudioCtx = window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
   if (!AudioCtx) return null;
 
+  attachAudioLifecycleListeners();
+
   if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
     sharedAudioCtx = new AudioCtx();
     sharedNoiseBuffer = null;
+    lastKeySoundAtMs = -Infinity;
   }
   return sharedAudioCtx;
 }
@@ -32,6 +61,25 @@ function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
   }
   sharedNoiseBuffer = buffer;
   return buffer;
+}
+
+export function suspendTypewriterAudio(): void {
+  stopTypewriterTestBurst();
+  lastKeySoundAtMs = -Infinity;
+  if (
+    sharedAudioCtx &&
+    sharedAudioCtx.state === 'running' &&
+    typeof sharedAudioCtx.suspend === 'function'
+  ) {
+    try {
+      const pending = sharedAudioCtx.suspend();
+      if (pending && typeof pending.catch === 'function') {
+        pending.catch(() => {});
+      }
+    } catch {
+      // Ignore suspend failures in restricted browser audio states
+    }
+  }
 }
 
 export function unlockTypewriterAudio(): void {
@@ -56,6 +104,12 @@ export function playTypewriterKeySound(
     ctx.resume().catch(() => {});
   }
   if (ctx.state !== 'running') return;
+
+  const nowMs = getNowMs();
+  if (nowMs - lastKeySoundAtMs < MIN_KEY_SOUND_INTERVAL_MS) {
+    return;
+  }
+  lastKeySoundAtMs = nowMs;
 
   const now = ctx.currentTime;
   const pitchJitter = 0.92 + Math.random() * 0.16;
@@ -163,6 +217,7 @@ export function stopTypewriterTestBurst(): void {
     testBurstTimers.forEach((id) => window.clearTimeout(id));
   }
   testBurstTimers = [];
+  lastKeySoundAtMs = -Infinity;
 }
 
 export function playTypewriterTestBurst(

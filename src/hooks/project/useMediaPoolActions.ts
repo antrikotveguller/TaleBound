@@ -8,7 +8,7 @@ import {
   updateAssetRecordMeta,
   upsertAssetFromFile,
 } from '../../db/indexedDb';
-import {translate} from '../../i18n';
+import {translate} from '../../i18n/runtime';
 import {
   AssetKind,
   AssetMeta,

@@ -13,7 +13,7 @@ import {
   StageLocation,
   TaleboundProject,
 } from '../../types/project';
-import {translate} from '../../i18n';
+import {translate} from '../../i18n/runtime';
 import {getInitialUiLanguage, isValidUiLanguage} from '../../i18n/languageDetection';
 import {normalizeLangCode} from '../../utils/gameLanguages';
 import {normalizeLocationPath} from '../../utils/virtualFs';

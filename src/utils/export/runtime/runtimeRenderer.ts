@@ -3,6 +3,8 @@
  * settings, credits, scene, ended) and keyboard/document interaction handlers.
  */
 export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
+      var currentRefreshSpeedHandler = null;
+      var currentSyncQuickButtonsHandler = null;
 
       function render() {
         if (state.rafId) {
@@ -31,6 +33,9 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
         }
         currentAdvanceHandler = null;
         currentChoicePickerHandler = null;
+        currentResumeAutoSkipHandler = null;
+        currentRefreshSpeedHandler = null;
+        currentSyncQuickButtonsHandler = null;
         if (typeof syncDocumentDirection === 'function') {
           syncDocumentDirection(state.activeLang);
         }
@@ -85,6 +90,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           if (safeLogoSrc) {
             var logoImg = document.createElement('img');
             logoImg.className = 'tb-intro-logo-img';
+            logoImg.decoding = 'async';
             logoImg.alt = 'TaleBound pixel art logo';
             logoImg.src = safeLogoSrc;
             logoImg.style.width = logoSizePx + 'px';
@@ -139,6 +145,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
 
           var devImg = document.createElement('img');
           devImg.className = 'tb-dev-intro-img';
+          devImg.decoding = 'async';
           var safeDevUrl = devEntry ? tbSanitizeMediaUrl(devEntry.url, 'image') : '';
           devImg.src = safeDevUrl;
           devImg.alt = '';
@@ -198,19 +205,19 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
               state.importError = '';
               state.pendingOverwriteSlot = null;
               state.activeModal = 'load';
-              render();
+              renderModalOnly();
             } else if (action === 'save') {
               if (state.screen === 'playing') {
                 state.importError = '';
                 state.pendingOverwriteSlot = null;
                 state.activeModal = 'save';
-                render();
+                renderModalOnly();
               } else {
                 tbShowToast(L.saveOnlyInGame || L.saveBtn);
               }
             } else if (action === 'gallery') {
               state.activeModal = 'gallery';
-              render();
+              renderModalOnly();
             } else if (action === 'settings') {
               state.screen = 'settings';
               render();
@@ -261,6 +268,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
                   logoBox.style.zIndex = box.zIndex;
                   var lImg = document.createElement('img');
                   lImg.className = 'tb-menu-logo-img';
+                  lImg.decoding = 'async';
                   lImg.src = safeMenuLogoUrl;
                   lImg.alt = resolvedMenu.gameTitle || '';
                   lImg.style.width = '100%';
@@ -342,6 +350,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           if (safeMenuLogoUrl) {
             var classicLogo = document.createElement('img');
             classicLogo.className = 'tb-menu-logo-img';
+            classicLogo.decoding = 'async';
             classicLogo.src = safeMenuLogoUrl;
             classicLogo.alt = resolvedMenu.gameTitle || '';
             classicLogo.style.maxHeight = Math.round(110 * unit) + 'px';
@@ -853,6 +862,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           if (safeCharUrl) {
             var img = document.createElement('img');
             img.className = 'char-sprite';
+            img.decoding = 'async';
             img.src = safeCharUrl;
             img.alt = ch.name || '';
             img.style.maxHeight = metrics.spriteMaxHeightPx + 'px';
@@ -1042,44 +1052,50 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           return qBtn;
         }
 
-        leftControls.appendChild(createQuickBtn(L.historyBtn, state.activeModal === 'history', function () {
+        var historyBtnEl = createQuickBtn(L.historyBtn, state.activeModal === 'history', function () {
           state.autoPlay = false;
           state.skipRead = false;
           state.activeModal = 'history';
-          render();
-        }));
+          renderModalOnly();
+        });
+        leftControls.appendChild(historyBtnEl);
 
-        leftControls.appendChild(createQuickBtn(state.autoPlay ? L.autoPlayActive : L.autoPlay, state.autoPlay, function () {
+        var autoBtnEl = createQuickBtn(state.autoPlay ? L.autoPlayActive : L.autoPlay, state.autoPlay, function () {
           state.autoPlay = !state.autoPlay;
           if (state.autoPlay) state.skipRead = false;
+          syncQuickButtons();
           if (!state.autoPlay) {
             if (state.autoTimerId) { clearTimeout(state.autoTimerId); state.autoTimerId = 0; }
-            render();
             return;
           }
           if (twState.isTyping) {
             completeTypewriter();
           } else {
-            render();
+            scheduleAutoOrSkip();
           }
-        }));
+        });
+        leftControls.appendChild(autoBtnEl);
 
-        leftControls.appendChild(createQuickBtn(state.skipRead ? L.skipReadActive : L.skipRead, state.skipRead, function () {
+        var skipBtnEl = createQuickBtn(state.skipRead ? L.skipReadActive : L.skipRead, state.skipRead, function () {
           state.skipRead = !state.skipRead;
           if (state.skipRead) state.autoPlay = false;
+          syncQuickButtons();
           if (!state.skipRead && state.skipTimerId) {
             clearTimeout(state.skipTimerId);
             state.skipTimerId = 0;
           }
-          render();
-        }));
+          scheduleAutoOrSkip();
+        });
+        leftControls.appendChild(skipBtnEl);
 
-        leftControls.appendChild(createQuickBtn(L.menuBtn, state.activeModal === 'menu', function () {
-          state.autoPlay = false;
-          state.skipRead = false;
-          state.activeModal = 'menu';
-          render();
-        }));
+        function syncQuickButtons() {
+          historyBtnEl.className = state.activeModal === 'history' ? 'vn-action-btn active' : 'vn-action-btn';
+          autoBtnEl.className = state.autoPlay ? 'vn-action-btn active' : 'vn-action-btn';
+          autoBtnEl.textContent = state.autoPlay ? L.autoPlayActive : L.autoPlay;
+          skipBtnEl.className = state.skipRead ? 'vn-action-btn active' : 'vn-action-btn';
+          skipBtnEl.textContent = state.skipRead ? L.skipReadActive : L.skipRead;
+        }
+        currentSyncQuickButtonsHandler = syncQuickButtons;
 
         nav.appendChild(leftControls);
 
@@ -1260,10 +1276,25 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           state.rafId = requestAnimationFrame(tick);
         }
 
+        currentResumeAutoSkipHandler = scheduleAutoOrSkip;
+        currentRefreshSpeedHandler = function () {
+          effectiveSpeedMs = tbResolveTextSpeedMs(twCfg.speedMs);
+        };
+
+        if (typeof tbPreloadNextSceneAssets === 'function') {
+          tbPreloadNextSceneAssets(scene);
+        }
+
         renderActiveOverlay(L, dlgBg, resolvedMenu);
       }
 
-      function renderActiveOverlay(L, dlgBg, resolvedMenu) {
+      function syncToastOverlay() {
+        var existingToasts = stage.querySelectorAll('.vn-toast');
+        for (var i = 0; i < existingToasts.length; i++) {
+          if (existingToasts[i].parentNode === stage) {
+            stage.removeChild(existingToasts[i]);
+          }
+        }
         if (state.toastMessage) {
           var toast = document.createElement('div');
           toast.className = 'vn-toast';
@@ -1272,6 +1303,39 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           toast.textContent = state.toastMessage;
           stage.appendChild(toast);
         }
+      }
+
+      function renderModalOnly() {
+        var existingBackdrops = stage.querySelectorAll('.vn-modal-backdrop');
+        for (var i = 0; i < existingBackdrops.length; i++) {
+          if (existingBackdrops[i].parentNode === stage) {
+            stage.removeChild(existingBackdrops[i]);
+          }
+        }
+        if (state.activeModal) {
+          if (state.autoTimerId) { clearTimeout(state.autoTimerId); state.autoTimerId = 0; }
+          if (state.skipTimerId) { clearTimeout(state.skipTimerId); state.skipTimerId = 0; }
+        }
+        if (typeof currentSyncQuickButtonsHandler === 'function') {
+          currentSyncQuickButtonsHandler();
+        }
+        if (state.activeModal) {
+          var L = getLabels();
+          var dlgBg = hexToRgba(theme.dialogueBgColor, theme.dialogueOpacity);
+          var resolvedMenu = resolveMenuTexts();
+          renderModalBackdrop(L, dlgBg, resolvedMenu);
+        } else if (state.screen === 'playing' && typeof currentResumeAutoSkipHandler === 'function') {
+          currentResumeAutoSkipHandler();
+        }
+      }
+
+      function renderActiveOverlay(L, dlgBg, resolvedMenu) {
+        syncToastOverlay();
+        if (!state.activeModal) return;
+        renderModalBackdrop(L, dlgBg, resolvedMenu);
+      }
+
+      function renderModalBackdrop(L, dlgBg, resolvedMenu) {
         if (!state.activeModal) return;
 
         var backdrop = document.createElement('div');
@@ -1283,7 +1347,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
             state.pendingOverwriteSlot = null;
             state.pendingImportData = null;
             state.activeModal = null;
-            render();
+            renderModalOnly();
           }
         };
 
@@ -1319,7 +1383,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           state.pendingOverwriteSlot = null;
           state.pendingImportData = null;
           state.activeModal = null;
-          render();
+          renderModalOnly();
         };
 
         head.appendChild(titleEl);
@@ -1332,11 +1396,11 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
         if (state.activeModal === 'menu') {
           titleEl.textContent = L.systemMenuTitle;
           var menuItems = [
-            { label: L.resumeBtn, accent: true, fn: function () { state.activeModal = null; render(); } },
-            { label: L.saveBtn, accent: false, fn: function () { state.activeModal = 'save'; render(); } },
-            { label: L.loadBtn, accent: false, fn: function () { state.activeModal = 'load'; render(); } },
-            { label: L.historyBtn, accent: false, fn: function () { state.activeModal = 'history'; render(); } },
-            { label: (resolvedMenu.settingsButtonText && resolvedMenu.settingsButtonText.trim()) || L.settingsTitle, accent: false, fn: function () { state.activeModal = 'settings'; render(); } },
+            { label: L.resumeBtn, accent: true, fn: function () { state.activeModal = null; renderModalOnly(); } },
+            { label: L.saveBtn, accent: false, fn: function () { state.activeModal = 'save'; renderModalOnly(); } },
+            { label: L.loadBtn, accent: false, fn: function () { state.activeModal = 'load'; renderModalOnly(); } },
+            { label: L.historyBtn, accent: false, fn: function () { state.activeModal = 'history'; renderModalOnly(); } },
+            { label: (resolvedMenu.settingsButtonText && resolvedMenu.settingsButtonText.trim()) || L.settingsTitle, accent: false, fn: function () { state.activeModal = 'settings'; renderModalOnly(); } },
             { label: L.restartBtn, accent: false, fn: function () { tbStartNewGame(); } },
             { label: L.backToMenu, accent: false, fn: function () {
               state.history = [];
@@ -1453,6 +1517,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
               gFig.className = 'vn-gallery-item';
               var gImg = document.createElement('img');
               gImg.className = 'vn-gallery-img';
+              gImg.decoding = 'async';
               gImg.src = safeGallery[gj].url;
               gImg.alt = safeGallery[gj].label;
               var gCap = document.createElement('figcaption');
@@ -1499,7 +1564,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
                 tbImportSaveText(txt);
               }).catch(function () {
                 state.importError = L.importErrorInvalid || 'Invalid save file.';
-                render();
+                renderModalOnly();
               });
             }
             fileInput.value = '';
@@ -1594,7 +1659,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
             owCancel.onclick = function () {
               state.pendingOverwriteSlot = null;
               state.pendingImportData = null;
-              render();
+              renderModalOnly();
             };
             owBtns.appendChild(owConfirm);
             owBtns.appendChild(owCancel);
@@ -1667,7 +1732,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
               if (showSaveAct) {
                 if (slotData) {
                   state.pendingOverwriteSlot = slotIdx;
-                  render();
+                  renderModalOnly();
                 } else {
                   tbSaveToSlot(slotIdx, state.draftSaveName);
                 }
@@ -1749,7 +1814,10 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
               spBtn.onclick = function () {
                 state.textSpeedPreset = p.id;
                 tbSavePrefs();
-                render();
+                if (typeof currentRefreshSpeedHandler === 'function') {
+                  currentRefreshSpeedHandler();
+                }
+                renderModalOnly();
               };
               speedGrp.appendChild(spBtn);
             })(presets[sp]);
@@ -1814,7 +1882,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
             state.pendingOverwriteSlot = null;
             state.pendingImportData = null;
             state.activeModal = null;
-            render();
+            renderModalOnly();
             return;
           }
           if (state.screen === 'playing') {
@@ -1822,7 +1890,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
             state.autoPlay = false;
             state.skipRead = false;
             state.activeModal = 'menu';
-            render();
+            renderModalOnly();
             return;
           }
         }
@@ -1835,7 +1903,7 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           state.autoPlay = false;
           state.skipRead = false;
           state.activeModal = state.activeModal === 'menu' ? null : 'menu';
-          render();
+          renderModalOnly();
           return;
         }
         if (lower === 'h') {
@@ -1843,14 +1911,22 @@ export const RUNTIME_RENDERER_JS = `      var currentChoicePickerHandler = null;
           state.autoPlay = false;
           state.skipRead = false;
           state.activeModal = state.activeModal === 'history' ? null : 'history';
-          render();
+          renderModalOnly();
           return;
         }
         if (lower === 'a' && !state.activeModal) {
           e.preventDefault();
           state.autoPlay = !state.autoPlay;
           if (state.autoPlay) state.skipRead = false;
-          render();
+          if (typeof currentSyncQuickButtonsHandler === 'function') {
+            currentSyncQuickButtonsHandler();
+          }
+          if (state.autoPlay && typeof currentResumeAutoSkipHandler === 'function') {
+            currentResumeAutoSkipHandler();
+          } else if (!state.autoPlay && state.autoTimerId) {
+            clearTimeout(state.autoTimerId);
+            state.autoTimerId = 0;
+          }
           return;
         }
         if (state.activeModal) return;

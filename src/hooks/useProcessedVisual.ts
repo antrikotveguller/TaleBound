@@ -1,6 +1,6 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {GenreId, VisualEffectConfig} from '../types/project';
-import {getOrComputeProcessedVisualUrl} from '../utils/ditherCache';
+import {getOrComputeProcessedVisualUrl, peekProcessedVisualUrl} from '../utils/ditherCache';
 import {isVisualEffectActive, serializeVisualEffect} from '../utils/ditherCatalog';
 
 interface UseProcessedVisualParams {
@@ -38,6 +38,20 @@ export function useProcessedVisual({
       : 'none';
 
   const requestKey = `${sourceKey}::${rawUrl ?? ''}::${effectKey}::${pixelArt ? 'px' : 'sm'}`;
+  const latestEffectRef = useRef(effect);
+  latestEffectRef.current = effect;
+  const fallbackRef = useRef(fallbackBackdrop);
+  fallbackRef.current = fallbackBackdrop;
+
+  const syncCachedUrl =
+    active && effect && (rawUrl || fallbackBackdrop)
+      ? peekProcessedVisualUrl({
+          sourceKey,
+          effect,
+          pixelArt,
+        })
+      : undefined;
+
   const [processedState, setProcessedState] = useState<{key: string; url: string | undefined}>({
     key: '',
     url: undefined,
@@ -45,7 +59,19 @@ export function useProcessedVisual({
   const [isProcessing, setIsProcessing] = useState(false);
 
   useEffect(() => {
-    if (!active || !effect || (!rawUrl && !fallbackBackdrop)) {
+    const activeEffect = latestEffectRef.current;
+    const activeFallback = fallbackRef.current;
+    if (!active || !activeEffect || (!rawUrl && !activeFallback)) {
+      setIsProcessing(false);
+      return;
+    }
+
+    const hitUrl = peekProcessedVisualUrl({
+      sourceKey,
+      effect: activeEffect,
+      pixelArt,
+    });
+    if (hitUrl) {
       setIsProcessing(false);
       return;
     }
@@ -56,8 +82,8 @@ export function useProcessedVisual({
     getOrComputeProcessedVisualUrl({
       sourceKey,
       sourceUrl: rawUrl,
-      fallbackBackdrop,
-      effect,
+      fallbackBackdrop: activeFallback,
+      effect: activeEffect,
       pixelArt,
       signal: controller.signal,
     })
@@ -80,7 +106,6 @@ export function useProcessedVisual({
     };
   }, [
     active,
-    effect,
     requestKey,
     rawUrl,
     sourceKey,
@@ -104,8 +129,8 @@ export function useProcessedVisual({
   );
 
   return {
-    resolvedUrl: active ? matchedProcessedUrl ?? rawUrl : rawUrl,
-    isProcessing,
+    resolvedUrl: active ? syncCachedUrl ?? matchedProcessedUrl ?? rawUrl : rawUrl,
+    isProcessing: active && !syncCachedUrl && isProcessing,
     isCrispPixels,
   };
 }

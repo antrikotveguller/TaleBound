@@ -229,6 +229,13 @@ function getWorker(): Worker | null {
       window.addEventListener('pagehide', () => {
         terminateDitherWorker();
       });
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden' && pendingWorkerJobs.size === 0) {
+            terminateDitherWorker();
+          }
+        });
+      }
     }
 
     workerInstance = w;
@@ -671,6 +678,25 @@ function waitWithAbort<T>(
       },
     );
   });
+}
+
+export function peekProcessedVisualUrl(params: {
+  sourceKey: string;
+  effect?: VisualEffectConfig;
+  pixelArt?: boolean;
+}): string | undefined {
+  if (!params.sourceKey || !params.effect) return undefined;
+  const cacheKey = buildCanonicalProcessedEffectKey({
+    sourceKey: params.sourceKey,
+    effect: params.effect,
+    pixelArt: params.pixelArt,
+  });
+  const hit = processedUrlCache.get(cacheKey);
+  if (!hit) return undefined;
+  // Refresh LRU position on read
+  processedUrlCache.delete(cacheKey);
+  processedUrlCache.set(cacheKey, hit);
+  return hit.url;
 }
 
 export async function getOrComputeProcessedVisualUrl(params: {

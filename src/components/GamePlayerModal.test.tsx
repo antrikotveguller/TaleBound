@@ -156,7 +156,7 @@ describe('GamePlayerModal Visual Novel Engine parity', () => {
       expect(container.textContent).toContain('Diyalog Geçmişi');
       expect(container.textContent).toContain('Meşaleyi Yak');
 
-      // Close History -> open System Menu modal -> verifies "Ana Menüye Dön" lives inside System Menu
+      // Close History -> verify ONLY ONE "Menü" button exists (top-right PlayerTopBar, none in dialogue bar or mobile dock)
       const resumeBtn = Array.from(container.querySelectorAll('button')).find(
         (b) => b.textContent?.trim() === 'Devam Et',
       );
@@ -164,14 +164,47 @@ describe('GamePlayerModal Visual Novel Engine parity', () => {
         resumeBtn!.click();
       });
 
-      const menuBtn = Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === 'Menü',
+      const allMenuButtons = Array.from(container.querySelectorAll('button')).filter(
+        (b) => b.textContent?.trim() === 'Menü' || b.getAttribute('aria-label') === 'Menü',
       );
+      expect(allMenuButtons).toHaveLength(1);
+      const topBarMenuBtn = container.querySelector('[data-testid="player-topbar-menu-btn"]') as HTMLButtonElement;
+      expect(topBarMenuBtn).not.toBeNull();
+      expect(allMenuButtons[0]).toBe(topBarMenuBtn);
+      expect(container.querySelector('[data-testid="mobile-player-dock"]')?.textContent ?? '').not.toContain('Menü');
+
       act(() => {
-        menuBtn!.click();
+        topBarMenuBtn.click();
       });
       expect(container.textContent).toContain('Oyun Menüsü');
+      expect(container.textContent).toContain('Devam Et');
+      expect(container.textContent).toContain('Kaydet');
+      expect(container.textContent).toContain('Yükle');
+      expect(container.textContent).toContain('Geçmiş');
+      expect(container.textContent).toContain('Ayarlar');
+      expect(container.textContent).toContain('Baştan Başlat');
       expect(container.textContent).toContain('Ana Menüye Dön');
+
+      // Close via "Devam Et" -> returns to active scene dialogue ("Muhafız")
+      const resumeFromMenuBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Devam Et',
+      ) as HTMLButtonElement;
+      act(() => {
+        resumeFromMenuBtn.click();
+      });
+      expect(container.textContent).not.toContain('Oyun Menüsü');
+      expect(container.textContent).toContain('Muhafız');
+
+      // Re-open via top-right Menu button and toggle closed via top-right Menu button
+      act(() => {
+        topBarMenuBtn.click();
+      });
+      expect(container.textContent).toContain('Oyun Menüsü');
+      act(() => {
+        topBarMenuBtn.click();
+      });
+      expect(container.textContent).not.toContain('Oyun Menüsü');
+      expect(container.textContent).toContain('Muhafız');
     } finally {
       vi.useRealTimers();
     }
@@ -667,6 +700,78 @@ describe('GamePlayerModal Visual Novel Engine parity', () => {
           });
         }
       }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Top-right Menu button opens System Menu, executes options, closes cleanly, and returns to gameplay or Main Menu with zero bottom-bar Menu button', () => {
+    vi.useFakeTimers();
+    try {
+      startSixScenePlayer();
+
+      // Verify exactly 1 Menu button exists (in top bar), and dialogue bar + mobile dock have 0 Menu buttons
+      const topBarMenu = container.querySelector('[data-testid="player-topbar-menu-btn"]') as HTMLButtonElement;
+      expect(topBarMenu).not.toBeNull();
+      const allMenuBtns = Array.from(container.querySelectorAll('button')).filter(
+        (b) => b.textContent?.trim() === 'Menü' || b.getAttribute('aria-label') === 'Menü',
+      );
+      expect(allMenuBtns).toHaveLength(1);
+      expect(allMenuBtns[0]).toBe(topBarMenu);
+
+      // Advance to Scene 2 so restart & resume preservation are visibly verifiable
+      const complete1 = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Metni Tamamla'),
+      ) as HTMLButtonElement;
+      act(() => complete1.click());
+      const next1 = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Sonraki Sahne'),
+      ) as HTMLButtonElement;
+      act(() => {
+        vi.advanceTimersByTime(250);
+        next1.click();
+      });
+      expect(container.textContent).toContain('Kerem');
+
+      // Open via top-right Menu -> open Settings -> close -> returns to Scene 2 ("Kerem")
+      act(() => topBarMenu.click());
+      expect(container.textContent).toContain('Oyun Menüsü');
+      const settingsBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Ayarlar',
+      ) as HTMLButtonElement;
+      act(() => settingsBtn.click());
+      expect(container.textContent).toContain('Metin Hızı');
+      const closeSettingsBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Devam Et',
+      ) as HTMLButtonElement;
+      act(() => closeSettingsBtn.click());
+      expect(container.textContent).not.toContain('Oyun Menüsü');
+      expect(container.textContent).toContain('Kerem');
+
+      // Open via top-right Menu -> close via Escape key -> returns to Scene 2
+      act(() => topBarMenu.click());
+      expect(container.textContent).toContain('Oyun Menüsü');
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+      });
+      expect(container.textContent).not.toContain('Oyun Menüsü');
+      expect(container.textContent).toContain('Kerem');
+
+      // Open via top-right Menu -> Baştan Başlat -> returns to Scene 1 ("Ela")
+      act(() => topBarMenu.click());
+      const restartBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Baştan Başlat',
+      ) as HTMLButtonElement;
+      act(() => restartBtn.click());
+      expect(container.textContent).toContain('Ela');
+
+      // Open via top-right Menu -> Ana Menüye Dön -> returns to Main Menu ("Oyuna Başla")
+      act(() => topBarMenu.click());
+      const backMenuBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Ana Menüye Dön',
+      ) as HTMLButtonElement;
+      act(() => backMenuBtn.click());
+      expect(container.textContent).toContain('Oyuna Başla');
     } finally {
       vi.useRealTimers();
     }

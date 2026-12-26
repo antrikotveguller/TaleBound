@@ -27,6 +27,16 @@ export function useTypewriter({
     enabled ? 0 : text.length,
   );
 
+  const resetSig = `${runKey}\u0000${enabled ? '1' : '0'}\u0000${active ? '1' : '0'}\u0000${text}`;
+  const [prevResetSig, setPrevResetSig] = useState(resetSig);
+  let effectiveRevealedCount = revealedCount;
+
+  if (resetSig !== prevResetSig) {
+    setPrevResetSig(resetSig);
+    effectiveRevealedCount = enabled ? 0 : text.length;
+    setRevealedCount(effectiveRevealedCount);
+  }
+
   const timerRef = useRef<number | null>(null);
   const soundRef = useRef(soundId);
   const speedRef = useRef(speedMs);
@@ -45,26 +55,17 @@ export function useTypewriter({
     }
   }, []);
 
-  // Reset when runKey, text, enabled, or active changes
+  // Clear pending timer when reset signature changes
   useEffect(() => {
     clearTimer();
-    if (!enabled) {
-      setRevealedCount(text.length);
-      return;
-    }
-    if (!active) {
-      setRevealedCount(0);
-      return;
-    }
-    setRevealedCount(0);
-  }, [text, enabled, active, runKey, clearTimer]);
+  }, [resetSig, clearTimer]);
 
   // Step through characters using punctuation-aware delays
   useEffect(() => {
     if (!enabled || !active) return;
-    if (revealedCount >= text.length) return;
+    if (effectiveRevealedCount >= text.length) return;
 
-    const currentIdx = revealedCount;
+    const currentIdx = effectiveRevealedCount;
     const prevDelay =
       currentIdx === 0
         ? Math.min(35, speedRef.current)
@@ -79,14 +80,14 @@ export function useTypewriter({
     }, prevDelay);
 
     return clearTimer;
-  }, [enabled, active, revealedCount, text, clearTimer]);
+  }, [enabled, active, effectiveRevealedCount, text, clearTimer]);
 
   const completeNow = useCallback(() => {
     clearTimer();
     setRevealedCount(text.length);
   }, [clearTimer, text.length]);
 
-  const safeCount = enabled ? (active ? Math.min(revealedCount, text.length) : 0) : text.length;
+  const safeCount = enabled ? (active ? Math.min(effectiveRevealedCount, text.length) : 0) : text.length;
   const visibleText = text.slice(0, safeCount);
   const isComplete = safeCount >= text.length;
   const isTyping = enabled && active && !isComplete;

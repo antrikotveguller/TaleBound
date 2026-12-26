@@ -1,10 +1,10 @@
-import {useState} from 'react';
+import {memo, useEffect, useMemo, useRef, useState} from 'react';
+import type {Ref} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   FastForward,
   History,
-  Menu,
   Play,
 } from 'lucide-react';
 import {getLanguageDirection} from '../../utils/gameLanguages';
@@ -19,25 +19,22 @@ import {
   SceneChoice,
   SceneItem,
   ThemeSettings,
+  TypewriterSoundId,
 } from '../../types/project';
 import {getDialogueBoxCss} from '../../utils/dialogueBoxStyle';
 import {StageTypographyMetrics} from '../../utils/resolution';
+import {
+  computeCharacterPositionAtTime,
+  getSceneMotionTiming,
+  resolveCharacterFlipScale,
+} from '../../utils/sceneMotion';
 import {unlockTypewriterAudio} from '../../utils/typewriterAudio';
 import {resolveChoiceLabel} from '../../utils/virtualFs';
 import {GenreStageBackdrop} from '../ScenePreviewStage';
+import {TypewriterText, TypewriterTextHandle} from '../TypewriterText';
 import {PlayerLanguageSwitcher} from './PlayerLanguageSwitcher';
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
-}
-
-function resolveFlipScale(ch: SceneCharacter): number {
-  if (ch.flipMode === 'flipped') return -1;
-  if (ch.flipMode === 'normal') return 1;
-  return ch.endX < ch.startX ? -1 : 1;
-}
-
-function PlayerCharacterSprite({
+const PlayerCharacterSprite = memo(function PlayerCharacterSprite({
   character,
   theme,
   spriteMeta,
@@ -48,6 +45,7 @@ function PlayerCharacterSprite({
   scaleFactor,
   spriteMaxHeightPx,
   unit,
+  spriteRef,
 }: {
   character: SceneCharacter;
   theme: ThemeSettings;
@@ -59,6 +57,7 @@ function PlayerCharacterSprite({
   scaleFactor: number;
   spriteMaxHeightPx: number;
   unit: number;
+  spriteRef?: Ref<HTMLDivElement>;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const {resolvedUrl, isCrispPixels} = useProcessedVisual({
@@ -71,6 +70,7 @@ function PlayerCharacterSprite({
 
   return (
     <div
+      ref={spriteRef}
       style={{
         left: `${posX}%`,
         top: `${posY}%`,
@@ -82,6 +82,7 @@ function PlayerCharacterSprite({
         <img
           src={resolvedUrl}
           alt={character.name}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailedUrl(resolvedUrl ?? null)}
           style={{
@@ -109,10 +110,11 @@ function PlayerCharacterSprite({
       )}
     </div>
   );
-}
+});
 
 interface PlayerSceneViewProps {
   activeScene: SceneItem;
+  sceneRunId: number;
   canGoBack: boolean;
   theme: ThemeSettings;
   metrics: StageTypographyMetrics;
@@ -122,9 +124,16 @@ interface PlayerSceneViewProps {
   assetUrls: Record<string, string>;
   processedSceneBgUrl?: string;
   isSceneBgCrisp: boolean;
-  elapsedMs: number;
   showDialogueBox: boolean;
-  typedDialogue: string;
+  dialogueText: string;
+  dialogueEnabled: boolean;
+  dialogueSpeedMs: number;
+  dialogueSoundId: TypewriterSoundId;
+  isMuted: boolean;
+  volumePct: number;
+  typewriterRunKey: string;
+  typewriterRef: Ref<TypewriterTextHandle>;
+  onTypingChange: (isTyping: boolean) => void;
   isTyping: boolean;
   resolvedSpeaker: string;
   activeChoices: SceneChoice[];
@@ -145,11 +154,11 @@ interface PlayerSceneViewProps {
   onOpenHistory: () => void;
   onToggleAutoPlay: () => void;
   onToggleSkipRead: () => void;
-  onOpenSystemMenu: () => void;
 }
 
-export function PlayerSceneView({
+export const PlayerSceneView = memo(function PlayerSceneView({
   activeScene,
+  sceneRunId,
   canGoBack,
   theme,
   metrics,
@@ -159,9 +168,16 @@ export function PlayerSceneView({
   assetUrls,
   processedSceneBgUrl,
   isSceneBgCrisp,
-  elapsedMs,
   showDialogueBox,
-  typedDialogue,
+  dialogueText,
+  dialogueEnabled,
+  dialogueSpeedMs,
+  dialogueSoundId,
+  isMuted,
+  volumePct,
+  typewriterRunKey,
+  typewriterRef,
+  onTypingChange,
   isTyping,
   resolvedSpeaker,
   activeChoices,
@@ -182,12 +198,60 @@ export function PlayerSceneView({
   onOpenHistory,
   onToggleAutoPlay,
   onToggleSkipRead,
-  onOpenSystemMenu,
 }: PlayerSceneViewProps) {
   const {t} = useI18n();
   const [failedBgUrl, setFailedBgUrl] = useState<string | null>(null);
   const canShowSceneBg = Boolean(processedSceneBgUrl && processedSceneBgUrl !== failedBgUrl);
   const activeDir = getLanguageDirection(activePlayerLang);
+
+  const spriteRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
+  const charactersRef = useRef(activeScene.characters);
+  charactersRef.current = activeScene.characters;
+
+  const motionConfigKey = activeScene.characters
+    .map((c) => `${c.id}:${c.startX}:${c.startY}:${c.endX}:${c.endY}:${c.durationMs}`)
+    .join('|');
+
+  // Animate scene characters via direct DOM ref mutations inside rAF (zero 60Hz React re-renders).
+  useEffect(() => {
+    const characters = charactersRef.current;
+    for (const ch of characters) {
+      const el = spriteRefs.current.get(ch.id);
+      if (el) {
+        el.style.left = `${ch.startX}%`;
+        el.style.top = `${ch.startY}%`;
+      }
+    }
+
+    const {maxDurationMs, hasMovingCharacters} = getSceneMotionTiming(characters);
+    if (!hasMovingCharacters || maxDurationMs <= 0) return;
+
+    let rafId = 0;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const liveCharacters = charactersRef.current;
+      for (const ch of liveCharacters) {
+        const el = spriteRefs.current.get(ch.id);
+        if (!el) continue;
+        const pos = computeCharacterPositionAtTime(ch, elapsed);
+        el.style.left = `${pos.x}%`;
+        el.style.top = `${pos.y}%`;
+      }
+      if (elapsed < maxDurationMs + 50) {
+        rafId = requestAnimationFrame(step);
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [activeScene.id, sceneRunId, motionConfigKey]);
+
+  const assetMetaMap = useMemo(
+    () => new Map(assetMetas.map((m) => [m.assetId, m])),
+    [assetMetas],
+  );
 
   const quickFontPx = `${Math.max(11, Math.round(13 * unit))}px`;
   const quickPad = `${Math.max(5, Math.round(6 * unit))}px ${Math.max(8, Math.round(11 * unit))}px`;
@@ -198,6 +262,7 @@ export function PlayerSceneView({
         <img
           src={processedSceneBgUrl}
           alt={activeScene.title}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailedBgUrl(processedSceneBgUrl ?? null)}
           style={{imageRendering: isSceneBgCrisp ? 'pixelated' : 'auto'}}
@@ -231,17 +296,11 @@ export function PlayerSceneView({
         </div>
       )}
 
-      {/* Characters animating A -> B */}
+      {/* Characters animating A -> B via DOM refs */}
       {activeScene.characters.map((ch) => {
-        const spriteMeta = ch.assetId
-          ? assetMetas.find((m) => m.assetId === ch.assetId)
-          : undefined;
+        const spriteMeta = ch.assetId ? assetMetaMap.get(ch.assetId) : undefined;
         const spriteUrl = ch.assetId ? assetUrls[ch.assetId] : undefined;
-
-        const progress = easeOutCubic(Math.min(1, elapsedMs / Math.max(1, ch.durationMs)));
-        const posX = ch.startX + (ch.endX - ch.startX) * progress;
-        const posY = ch.startY + (ch.endY - ch.startY) * progress;
-        const flipScale = resolveFlipScale(ch);
+        const flipScale = resolveCharacterFlipScale(ch);
         const scaleFactor = (ch.scale || 100) / 100;
 
         return (
@@ -251,12 +310,19 @@ export function PlayerSceneView({
             theme={theme}
             spriteMeta={spriteMeta}
             spriteUrl={spriteUrl}
-            posX={posX}
-            posY={posY}
+            posX={ch.startX}
+            posY={ch.startY}
             flipScale={flipScale}
             scaleFactor={scaleFactor}
             spriteMaxHeightPx={metrics.spriteMaxHeightPx}
             unit={unit}
+            spriteRef={(el) => {
+              if (el) {
+                spriteRefs.current.set(ch.id, el);
+              } else {
+                spriteRefs.current.delete(ch.id);
+              }
+            }}
           />
         );
       })}
@@ -319,16 +385,19 @@ export function PlayerSceneView({
               minHeight: '3em',
             }}
           >
-            {typedDialogue}
-            {isTyping && (
-              <span
-                aria-hidden="true"
-                className="ms-0.5 inline-block animate-pulse font-bold"
-                style={{color: theme.accentColor}}
-              >
-                ▍
-              </span>
-            )}
+            <TypewriterText
+              ref={typewriterRef}
+              text={dialogueText}
+              enabled={dialogueEnabled}
+              active={showDialogueBox}
+              speedMs={dialogueSpeedMs}
+              soundId={dialogueSoundId}
+              muted={isMuted}
+              volume={volumePct / 100}
+              runKey={typewriterRunKey}
+              cursorColor={theme.accentColor}
+              onTypingChange={onTypingChange}
+            />
             {!isTyping && !hasChoices && showDialogueBox && (
               <span
                 aria-hidden="true"
@@ -488,19 +557,6 @@ export function PlayerSceneView({
                 <FastForward className="h-3.5 w-3.5 shrink-0" />
                 <span>{isSkipRead ? t('player.skipReadActive') : t('player.skipRead')}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenSystemMenu();
-                }}
-                className="inline-flex touch-manipulation items-center gap-1 rounded-lg border border-white/15 bg-black/30 font-medium text-white/90 transition-colors hover:bg-white/10"
-                style={{padding: quickPad, fontSize: quickFontPx}}
-              >
-                <Menu className="h-3.5 w-3.5 shrink-0" />
-                <span>{t('player.menuBtn')}</span>
-              </button>
             </div>
 
             {(isTyping || !hasChoices) && (
@@ -534,4 +590,4 @@ export function PlayerSceneView({
       </div>
     </>
   );
-}
+});

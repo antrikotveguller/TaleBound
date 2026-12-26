@@ -172,6 +172,9 @@
     var accentBg = isDark ? '#d99b26' : '#2563eb';
     var accentText = isDark ? '#111317' : '#ffffff';
 
+    try {
+      delete document.documentElement.dataset.tbBooting;
+    } catch (e) {}
     document.documentElement.style.backgroundColor = bg;
     if (document.body) {
       document.body.style.backgroundColor = bg;

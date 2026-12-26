@@ -26,6 +26,7 @@ export function ScaledStageFrame({
     const el = containerRef.current;
     if (!el) return;
 
+    let rafId: number | null = null;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       setContainerSize((prev) =>
@@ -35,18 +36,40 @@ export function ScaledStageFrame({
       );
     };
 
+    const scheduleUpdate = () => {
+      if (typeof requestAnimationFrame !== 'function') {
+        updateSize();
+        return;
+      }
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        updateSize();
+      });
+    };
+
     updateSize();
 
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(() => {
-        updateSize();
+        scheduleUpdate();
       });
       observer.observe(el);
-      return () => observer.disconnect();
+      return () => {
+        if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId);
+        }
+        observer.disconnect();
+      };
     }
 
-    window.addEventListener('resize', updateSize);
-    return () => window.removeEventListener('resize', updateSize);
+    window.addEventListener('resize', scheduleUpdate);
+    return () => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener('resize', scheduleUpdate);
+    };
   }, []);
 
   const scale =

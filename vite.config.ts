@@ -237,20 +237,12 @@ export default defineConfig(({command, mode}) => {
                 test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
               },
               {
-                name: 'vendor-motion',
-                test: /node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/,
-              },
-              {
                 name: 'vendor-jszip',
                 test: /node_modules[\\/]jszip[\\/]/,
               },
               {
                 name: 'vendor-icons',
                 test: /node_modules[\\/]lucide-react[\\/]/,
-              },
-              {
-                name: 'i18n-locales',
-                test: /[\\/]src[\\/]i18n[\\/](tr|az|en|es|fr|ru|ja)\.ts$/,
               },
             ],
           },

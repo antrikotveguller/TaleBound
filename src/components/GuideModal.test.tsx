@@ -3,6 +3,7 @@ import {act} from 'react';
 import {createRoot, Root} from 'react-dom/client';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {getGuideSections, GUIDE_SECTION_ORDER} from '../data/guideContent';
+import '../i18n';
 import {I18nProvider} from '../i18n/I18nContext';
 import type {UiLanguageCode} from '../types/project';
 import {GuideModal} from '../components/GuideModal';

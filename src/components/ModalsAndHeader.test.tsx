@@ -4,6 +4,7 @@ import {createRoot, type Root} from 'react-dom/client';
 import {useCallback, useRef, useState} from 'react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createDefaultProject} from '../data/genreTemplates';
+import '../i18n';
 import {I18nProvider} from '../i18n/I18nContext';
 import {BetaWelcomeModal} from './BetaWelcomeModal';
 import {ConfirmDeleteSceneModal} from './ConfirmDeleteSceneModal';

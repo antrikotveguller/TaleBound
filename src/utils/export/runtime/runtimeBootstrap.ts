@@ -535,6 +535,7 @@ ${DITHER_KERNEL_JS}
         var safeEntryUrl = entry && tbSanitizeMediaUrl(entry.url, 'image');
         if (safeEntryUrl) {
           var img = new Image();
+          img.decoding = 'async';
           img.crossOrigin = 'anonymous';
           img.onload = function () {
             var sw = img.naturalWidth || img.width || 1;

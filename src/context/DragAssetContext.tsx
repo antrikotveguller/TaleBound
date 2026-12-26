@@ -1,4 +1,4 @@
-import {createContext, ReactNode, useCallback, useContext, useState} from 'react';
+import {createContext, ReactNode, useCallback, useContext, useMemo, useState} from 'react';
 import {AssetKind} from '../types/project';
 
 export interface DraggedAssetPayload {
@@ -32,8 +32,13 @@ export function DragAssetProvider({children}: {children: ReactNode}) {
     setDraggingAsset(null);
   }, []);
 
+  const contextValue = useMemo(
+    () => ({draggingAsset, startAssetDrag, endAssetDrag}),
+    [draggingAsset, startAssetDrag, endAssetDrag],
+  );
+
   return (
-    <DragAssetContext.Provider value={{draggingAsset, startAssetDrag, endAssetDrag}}>
+    <DragAssetContext.Provider value={contextValue}>
       {children}
     </DragAssetContext.Provider>
   );

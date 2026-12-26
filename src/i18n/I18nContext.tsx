@@ -1,4 +1,4 @@
-import {createContext, ReactNode, useContext, useMemo} from 'react';
+import {createContext, ReactNode, useContext, useEffect, useMemo, useState} from 'react';
 import {
   getLanguageDirection,
   getLanguageScriptHint,
@@ -6,8 +6,14 @@ import {
   WritingScriptCode,
 } from '../utils/gameLanguages';
 import {UiLanguageCode} from '../types/project';
-import {resolveTranslationWithTrace, translate, TranslationTraceResult} from './index';
 import {resolveCoreUiFallback} from './languageDetection';
+import {
+  ensureLocaleLoaded,
+  isLocaleLoaded,
+  resolveTranslationWithTrace,
+  translate,
+  TranslationTraceResult,
+} from './runtime';
 
 export function applyDocumentLanguageAttributes(
   lang: UiLanguageCode,
@@ -59,17 +65,34 @@ export function I18nProvider({
   const effectiveLang = resolveCoreUiFallback(lang);
   const direction = getLanguageDirection(effectiveLang);
   const script = getLanguageScriptHint(effectiveLang);
+  const [dictVersion, setDictVersion] = useState(0);
+
+  useEffect(() => {
+    if (isLocaleLoaded(effectiveLang)) return;
+    let cancelled = false;
+    void ensureLocaleLoaded(effectiveLang).then((loaded) => {
+      if (!cancelled && loaded) {
+        setDictVersion((v) => v + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveLang]);
 
   const value = useMemo<I18nContextValue>(
-    () => ({
-      lang: effectiveLang,
-      direction,
-      script,
-      setLang: onChangeLang,
-      t: (key, params) => translate(effectiveLang, key, params),
-      resolveWithTrace: (key, params) => resolveTranslationWithTrace(effectiveLang, key, params),
-    }),
-    [effectiveLang, direction, script, onChangeLang],
+    () => {
+      void dictVersion;
+      return {
+        lang: effectiveLang,
+        direction,
+        script,
+        setLang: onChangeLang,
+        t: (key, params) => translate(effectiveLang, key, params),
+        resolveWithTrace: (key, params) => resolveTranslationWithTrace(effectiveLang, key, params),
+      };
+    },
+    [effectiveLang, direction, script, onChangeLang, dictVersion],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

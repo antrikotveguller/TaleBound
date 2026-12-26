@@ -14,7 +14,7 @@ import {
   saveProject,
 } from '../../db/indexedDb';
 import {createDefaultProject} from '../../data/genreTemplates';
-import {translate} from '../../i18n';
+import {translate} from '../../i18n/runtime';
 import {getInitialUiLanguage} from '../../i18n/languageDetection';
 import {
   AssetMeta,

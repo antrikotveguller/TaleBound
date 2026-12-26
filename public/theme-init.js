@@ -1,6 +1,7 @@
 (function () {
   try {
     var root = document.documentElement;
+    root.dataset.tbBooting = '1';
     var theme = window.localStorage.getItem('talebound_ui_theme');
     // Keep darkMap in sync with UI_THEMES in src/utils/uiThemes.ts
     var darkMap = {

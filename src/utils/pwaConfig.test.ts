@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import vm from 'vm';
+import zlib from 'zlib';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {UI_THEMES} from './uiThemes';
 import {
@@ -8,13 +9,45 @@ import {
   unregisterTaleBoundServiceWorkers,
 } from './swRegistration';
 
-function readPngDimensions(filePath: string): {width: number; height: number} {
+function readPngMetadata(filePath: string): {
+  width: number;
+  height: number;
+  colorType: number;
+  cornerPixel: [number, number, number, number];
+} {
   const buf = fs.readFileSync(filePath);
   const pngSig = '89504e470d0a1a0a';
   expect(buf.subarray(0, 8).toString('hex')).toBe(pngSig);
+  let pos = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = 0;
+  const idat: Buffer[] = [];
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.subarray(pos + 4, pos + 8).toString('ascii');
+    const data = buf.subarray(pos + 8, pos + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      colorType = data[9];
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    }
+    pos += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const bpp = colorType === 6 ? 4 : 3;
+  // Filter byte at raw[0] === 0 for row 0
+  const r = raw[1];
+  const g = raw[2];
+  const b = raw[3];
+  const a = bpp === 4 ? raw[4] : 255;
   return {
-    width: buf.readUInt32BE(16),
-    height: buf.readUInt32BE(20),
+    width,
+    height,
+    colorType,
+    cornerPixel: [r, g, b, a],
   };
 }
 
@@ -50,8 +83,8 @@ describe('PWA manifest, icons, hosting config, theme-init parity, and SW update 
     expect(manifest.short_name!.length).toBeLessThanOrEqual(12);
     expect(manifest.description?.length).toBeGreaterThan(0);
     expect(manifest.lang).toBe('tr');
-    expect(manifest.theme_color).toBe('#0F172A');
-    expect(manifest.background_color).toBe('#0F172A');
+    expect(manifest.theme_color).toBe('#090B11');
+    expect(manifest.background_color).toBe('#090B11');
 
     const icons = manifest.icons ?? [];
     expect(icons.length).toBeGreaterThanOrEqual(3);
@@ -62,8 +95,14 @@ describe('PWA manifest, icons, hosting config, theme-init parity, and SW update 
       const relSrc = icon.src.replace(/^\/TaleBound\//, '');
       const fullPath = path.resolve(process.cwd(), 'public', relSrc);
       expect(fs.existsSync(fullPath), `Missing icon file: ${icon.src}`).toBe(true);
-      const dims = readPngDimensions(fullPath);
-      expect(`${dims.width}x${dims.height}`).toBe(icon.sizes);
+      const meta = readPngMetadata(fullPath);
+      expect(`${meta.width}x${meta.height}`).toBe(icon.sizes);
+      if (icon.purpose === 'any') {
+        expect(meta.colorType).toBe(6);
+        expect(meta.cornerPixel[3]).toBe(0);
+      } else if (icon.purpose === 'maskable') {
+        expect(meta.cornerPixel).toEqual([9, 11, 17, 255]);
+      }
     }
 
     expect(icons.some((i) => i.purpose === 'any' && i.sizes === '192x192')).toBe(true);
@@ -71,10 +110,13 @@ describe('PWA manifest, icons, hosting config, theme-init parity, and SW update 
     expect(icons.some((i) => i.purpose === 'maskable' && i.sizes === '512x512')).toBe(true);
 
     const appleIconPath = path.resolve(process.cwd(), 'public/icons/apple-touch-icon.png');
-    expect(readPngDimensions(appleIconPath)).toEqual({width: 180, height: 180});
+    const appleMeta = readPngMetadata(appleIconPath);
+    expect({width: appleMeta.width, height: appleMeta.height}).toEqual({width: 180, height: 180});
+    expect(appleMeta.cornerPixel).toEqual([9, 11, 17, 255]);
 
     const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
     expect(indexHtml).toContain('viewport-fit=cover');
+    expect(indexHtml).toContain('<meta name="theme-color" content="#090B11" />');
     expect(indexHtml).toContain('%BASE_URL%manifest.webmanifest');
     expect(indexHtml).toContain('%BASE_URL%icons/apple-touch-icon.png');
     expect(indexHtml).toContain('%BASE_URL%theme-init.js');
@@ -138,6 +180,7 @@ describe('PWA manifest, icons, hosting config, theme-init parity, and SW update 
           },
         },
       });
+      expect(root.dataset.tbBooting).toBe('1');
       expect(root.dataset.uiTheme).toBe(theme.id);
       expect(classSet.has('dark')).toBe(theme.isDark);
     }

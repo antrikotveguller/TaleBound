@@ -21,7 +21,15 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
       }
 
       fitStage();
-      window.addEventListener('resize', fitStage);
+      var fitStageRafId = 0;
+      function scheduleFitStage() {
+        if (fitStageRafId) return;
+        fitStageRafId = window.requestAnimationFrame(function () {
+          fitStageRafId = 0;
+          fitStage();
+        });
+      }
+      window.addEventListener('resize', scheduleFitStage);
 
       var primaryLang = DATA.gameLanguage || 'tr';
       var languages = Array.isArray(DATA.languages) && DATA.languages.length > 0
@@ -692,12 +700,20 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           clearTimeout(state.toastTimerId);
           state.toastTimerId = 0;
         }
-        render();
+        if (typeof syncToastOverlay === 'function') {
+          syncToastOverlay();
+        } else {
+          render();
+        }
         if (state.toastMessage) {
           state.toastTimerId = window.setTimeout(function () {
             state.toastMessage = '';
             state.toastTimerId = 0;
-            render();
+            if (typeof syncToastOverlay === 'function') {
+              syncToastOverlay();
+            } else {
+              render();
+            }
           }, 2200);
         }
       }
@@ -757,6 +773,7 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         state.draftSaveName = '';
         state.importError = '';
         state.activeModal = null;
+        if (typeof renderModalOnly === 'function') { renderModalOnly(); } else { render(); }
         tbShowToast(String(L.saveSuccess || 'Saved').replace('{slot}', String(safeSlot)));
       }
 
@@ -790,6 +807,7 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         state.skipRead = false;
         state.activeModal = null;
         state.screen = scenes.length > 0 ? 'playing' : 'ended';
+        render();
         var label = slotNum === VN_AUTO_SAVE_SLOT ? (L.autoSaveLabel || 'Auto') : String(slotNum);
         tbShowToast(customToast || String(L.loadSuccess || 'Loaded').replace('{slot}', label));
       }
@@ -806,7 +824,11 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           state.pendingOverwriteSlot = null;
         }
         tbPersistSaveSlots(null, slotNum);
-        render();
+        if (typeof renderModalOnly === 'function') {
+          renderModalOnly();
+        } else {
+          render();
+        }
       }
 
       function tbSlugifyTitle(title) {
@@ -1006,7 +1028,7 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
             'invalid': L.importErrorInvalid || 'Invalid save file.'
           };
           state.importError = errMap[resCheck.errorCode] || errMap.invalid;
-          render();
+          if (typeof renderModalOnly === 'function') { renderModalOnly(); } else { render(); }
           return;
         }
         var slots = tbLoadSaveSlots();
@@ -1015,7 +1037,7 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           state.importError = '';
           state.pendingImportData = resCheck.data;
           state.pendingOverwriteSlot = (resCheck.data.slot >= 1 && resCheck.data.slot <= VN_SAVE_SLOTS) ? resCheck.data.slot : 1;
-          render();
+          if (typeof renderModalOnly === 'function') { renderModalOnly(); } else { render(); }
           return;
         }
         resCheck.data.slot = freeSlot;
@@ -1065,11 +1087,22 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
 
       var twAudioCtx = null;
       var twNoiseBuffer = null;
+      var twLastSoundAtMs = 0;
+      var TW_MIN_SOUND_INTERVAL_MS = 20;
+
+      function getTwNowMs() {
+        return (typeof performance !== 'undefined' && typeof performance.now === 'function')
+          ? performance.now()
+          : Date.now();
+      }
 
       function getTwAudioCtx() {
         var Ctx = window.AudioContext || window.webkitAudioContext;
         if (!Ctx) return null;
-        if (!twAudioCtx) twAudioCtx = new Ctx();
+        if (!twAudioCtx) {
+          twAudioCtx = new Ctx();
+          twLastSoundAtMs = 0;
+        }
         return twAudioCtx;
       }
 
@@ -1090,15 +1123,26 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         }
       }
 
+      function suspendTwAudio() {
+        twLastSoundAtMs = 0;
+        if (twAudioCtx && twAudioCtx.state === 'running' && typeof twAudioCtx.suspend === 'function') {
+          twAudioCtx.suspend().catch(function () {});
+        }
+      }
+
       function playTwSound(soundId) {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         var vol = Math.max(0, Math.min(1, state.volumePct / 100));
         if (state.muted || vol <= 0 || !soundId || soundId === 'none') return;
+        var nowMs = getTwNowMs();
+        if (twLastSoundAtMs > 0 && (nowMs - twLastSoundAtMs) < TW_MIN_SOUND_INTERVAL_MS) return;
         var ctx = getTwAudioCtx();
         if (!ctx) return;
         if (ctx.state === 'suspended') {
           ctx.resume().catch(function (err) { if (typeof console !== 'undefined' && console.debug) console.debug("[TaleBound] Typewriter audio resume skipped:", err); });
         }
         if (ctx.state !== 'running') return;
+        twLastSoundAtMs = nowMs;
 
         var now = ctx.currentTime;
         var pJitter = 0.92 + Math.random() * 0.16;
@@ -1233,8 +1277,10 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
       }
 
       function syncAudio(targetAssetId) {
+        if (!bgm) return;
         bgm.muted = state.muted;
         bgm.volume = Math.max(0, Math.min(1, state.volumePct / 100));
+        bgm.preload = (!state.audioUnlocked || state.muted || state.volumePct <= 0) ? 'metadata' : 'auto';
         var safeAudioUrl = targetAssetId && tbHasOwn(assets, targetAssetId) && assets[targetAssetId] ? tbSanitizeMediaUrl(assets[targetAssetId].url, 'audio') : '';
         if (!targetAssetId || !safeAudioUrl) {
           bgm.pause();
@@ -1245,6 +1291,10 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           state.currentTrackId = targetAssetId;
           bgm.src = safeAudioUrl;
           bgm.currentTime = 0;
+        }
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          bgm.pause();
+          return;
         }
         if (state.audioUnlocked && !state.muted && state.volumePct > 0) {
           var p = bgm.play();
@@ -1266,6 +1316,7 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         if (safeEntryUrl || effActive) {
           var img = document.createElement('img');
           img.className = 'bg-layer';
+          img.decoding = 'async';
           img.alt = '';
           img.onerror = function () {
             if (img.parentNode) {
@@ -1287,6 +1338,50 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           return img;
         }
         return createGenreFallbackDiv();
+      }
+
+      var tbPreloadedUrls = {};
+      var tbPreloadedCount = 0;
+
+      function tbPreloadImageUrl(rawUrl) {
+        if (!rawUrl || tbPreloadedCount >= 24 || typeof Image === 'undefined') return;
+        var safeUrl = tbSanitizeMediaUrl(rawUrl, 'image');
+        if (!safeUrl || tbHasOwn(tbPreloadedUrls, safeUrl)) return;
+        tbPreloadedUrls[safeUrl] = true;
+        tbPreloadedCount += 1;
+        var img = new Image();
+        img.decoding = 'async';
+        img.src = safeUrl;
+      }
+
+      function tbPreloadSingleSceneMedia(sceneObj) {
+        if (!sceneObj) return;
+        if (sceneObj.backgroundAssetId && tbHasOwn(assets, sceneObj.backgroundAssetId)) {
+          tbPreloadImageUrl(assets[sceneObj.backgroundAssetId].url);
+        }
+        if (Array.isArray(sceneObj.characters)) {
+          for (var i = 0; i < sceneObj.characters.length; i++) {
+            var ch = sceneObj.characters[i];
+            if (ch && ch.assetId && tbHasOwn(assets, ch.assetId)) {
+              tbPreloadImageUrl(assets[ch.assetId].url);
+            }
+          }
+        }
+      }
+
+      function tbPreloadNextSceneAssets(curScene) {
+        if (!curScene || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+        var nextIdx = resolveNextIndex(null, false);
+        if (typeof nextIdx === 'number' && scenes[nextIdx]) {
+          tbPreloadSingleSceneMedia(scenes[nextIdx]);
+        }
+        var choices = tbFilterPlayableChoices(curScene);
+        for (var i = 0; i < choices.length && i < 2; i++) {
+          var targetIdx = resolveNextIndex(choices[i].targetSceneId, true);
+          if (typeof targetIdx === 'number' && scenes[targetIdx]) {
+            tbPreloadSingleSceneMedia(scenes[targetIdx]);
+          }
+        }
       }
 
       function toggleFullscreenMode() {
@@ -1497,6 +1592,9 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
           var sysBtn = document.createElement('button');
           sysBtn.type = 'button';
           sysBtn.className = 'hud-btn';
+          if (state.screen === 'playing') {
+            sysBtn.setAttribute('data-hud-menu', '1');
+          }
           styleHudBtn(sysBtn);
           sysBtn.textContent = (state.screen === 'playing') ? L.menuBtn : L.homeBtn;
           sysBtn.onclick = function (ev) {
@@ -1505,7 +1603,7 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
               state.autoPlay = false;
               state.skipRead = false;
               state.activeModal = state.activeModal === 'menu' ? null : 'menu';
-              render();
+              if (typeof renderModalOnly === 'function') { renderModalOnly(); } else { render(); }
             } else {
               state.history = [];
               state.dialogueLog = [];
@@ -1659,5 +1757,67 @@ export const RUNTIME_MEDIA_AND_ROUTING_JS = `      stage.style.width = res.width
         if (isNaN(rawSec) || !isFinite(rawSec)) rawSec = 3;
         var clampedSec = Math.round(Math.max(0.5, Math.min(120, rawSec)) * 10) / 10;
         return Math.round(clampedSec * 1000);
+      }
+
+      var currentResumeAutoSkipHandler = null;
+      var bgmPausedByVisibility = false;
+
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden') {
+            suspendTwAudio();
+            if (fitStageRafId && typeof window.cancelAnimationFrame === 'function') {
+              window.cancelAnimationFrame(fitStageRafId);
+              fitStageRafId = 0;
+            }
+            if (state.autoTimerId) {
+              clearTimeout(state.autoTimerId);
+              state.autoTimerId = 0;
+            }
+            if (state.skipTimerId) {
+              clearTimeout(state.skipTimerId);
+              state.skipTimerId = 0;
+            }
+            if (bgm && !bgm.paused) {
+              bgmPausedByVisibility = true;
+              bgm.pause();
+            }
+          } else {
+            if (bgmPausedByVisibility) {
+              bgmPausedByVisibility = false;
+              syncAudio(currentTrackForState());
+            }
+            if (state.screen === 'playing' && !state.activeModal && typeof currentResumeAutoSkipHandler === 'function') {
+              currentResumeAutoSkipHandler();
+            }
+          }
+        });
+      }
+
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('pagehide', function () {
+          suspendTwAudio();
+          if (state.rafId && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(state.rafId);
+            state.rafId = 0;
+          }
+          if (fitStageRafId && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(fitStageRafId);
+            fitStageRafId = 0;
+          }
+          if (state.twTimerId) { clearTimeout(state.twTimerId); state.twTimerId = 0; }
+          if (state.autoTimerId) { clearTimeout(state.autoTimerId); state.autoTimerId = 0; }
+          if (state.skipTimerId) { clearTimeout(state.skipTimerId); state.skipTimerId = 0; }
+          if (state.toastTimerId) { clearTimeout(state.toastTimerId); state.toastTimerId = 0; }
+          if (state.introFadeTimerId) { clearTimeout(state.introFadeTimerId); state.introFadeTimerId = 0; }
+          if (state.introDoneTimerId) { clearTimeout(state.introDoneTimerId); state.introDoneTimerId = 0; }
+          if (bgm) {
+            bgm.pause();
+            bgm.removeAttribute('src');
+            if (typeof bgm.load === 'function') {
+              try { bgm.load(); } catch (e) {}
+            }
+          }
+        });
       }
 `;

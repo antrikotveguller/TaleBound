@@ -5,6 +5,7 @@ import {
   clearProcessedVisualCache,
   getDitherCacheStats,
   getOrComputeProcessedVisualUrl,
+  peekProcessedVisualUrl,
   terminateDitherWorker,
 } from './ditherCache';
 
@@ -90,7 +91,13 @@ describe('ditherCache cancellation, worker lifecycle, and fallback', () => {
     expect(getDitherCacheStats().workerActive).toBe(false);
   });
 
-  it('handles pagehide cleanly when no worker is active', () => {
+  it('returns undefined on peekProcessedVisualUrl miss and handles pagehide cleanly', () => {
+    expect(
+      peekProcessedVisualUrl({
+        sourceKey: 'missing_img',
+        effect: {...DEFAULT_VISUAL_EFFECT, pixelSize: 2},
+      }),
+    ).toBeUndefined();
     window.dispatchEvent(new Event('pagehide'));
     expect(getDitherCacheStats().workerActive).toBe(false);
   });

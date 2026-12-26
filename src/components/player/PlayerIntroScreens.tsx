@@ -1,5 +1,4 @@
 import {useState} from 'react';
-import {motion, useReducedMotion} from 'motion/react';
 import {useI18n} from '../../i18n/I18nContext';
 import {AssetMeta} from '../../types/project';
 import {getEngineIntroLogoCandidates} from '../../utils/introSequence';
@@ -29,7 +28,6 @@ export function PlayerIntroScreens({
   onSkipCurrentIntro,
 }: PlayerIntroScreensProps) {
   const {t} = useI18n();
-  const prefersReducedMotion = useReducedMotion();
   const [logoCandidateIdx, setLogoCandidateIdx] = useState(0);
 
   const handleEngineLogoImgError = () => {
@@ -54,12 +52,7 @@ export function PlayerIntroScreens({
         }`}
       >
         <div className="relative flex flex-col items-center text-center">
-          <motion.div
-            initial={prefersReducedMotion ? {opacity: 1, scale: 1} : {opacity: 0, scale: 0.94}}
-            animate={{opacity: 1, scale: 1}}
-            transition={{duration: prefersReducedMotion ? 0 : 1.2, ease: [0.16, 1, 0.3, 1]}}
-            className="flex items-center justify-center"
-          >
+          <div className="tb-anim-splash-logo flex items-center justify-center">
             {engineLogoError ? (
               <div
                 style={{
@@ -94,7 +87,7 @@ export function PlayerIntroScreens({
                 className="pixelated-art object-contain"
               />
             )}
-          </motion.div>
+          </div>
         </div>
 
         <div

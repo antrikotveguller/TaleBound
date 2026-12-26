@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent, Ref} from 'react';
 import {Play, RotateCcw} from 'lucide-react';
 import {
@@ -9,7 +9,6 @@ import {
 import {usePointerDrag} from '../hooks/usePointerDrag';
 import {useProcessedVisual} from '../hooks/useProcessedVisual';
 import {useSplitDrag} from '../hooks/useSplitDrag';
-import {useTypewriter} from '../hooks/useTypewriter';
 import {getLanguageDirection} from '../utils/gameLanguages';
 import {useI18n} from '../i18n/I18nContext';
 import {
@@ -26,11 +25,17 @@ import {isVisualEffectActive} from '../utils/ditherCatalog';
 import {hexToRgba} from '../utils/formatters';
 import {resolveSceneText} from '../utils/gameLanguages';
 import {getStageTypographyMetrics} from '../utils/resolution';
+import {
+  computeCharacterPositionAtTime,
+  getSceneMotionTiming,
+  resolveCharacterFlipScale,
+} from '../utils/sceneMotion';
 import {resolveSceneTypewriter, unlockTypewriterAudio} from '../utils/typewriterAudio';
 import {getDialogueBoxCss, getGameFontStack} from '../utils/dialogueBoxStyle';
 import {filterPlayableChoices} from '../utils/vnPlayerEngine';
 import {EffectCompareState} from './DitherLabPanel';
 import {ScaledStageFrame} from './ScaledStageFrame';
+import {TypewriterText, TypewriterTextHandle} from './TypewriterText';
 import {PointPickTarget} from './steps/StepSceneEditor';
 
 interface ScenePreviewStageProps {
@@ -69,7 +74,7 @@ interface ScenePreviewStageProps {
   ) => void;
 }
 
-export function GenreStageBackdrop({
+export const GenreStageBackdrop = memo(function GenreStageBackdrop({
   genreId,
   accentColor,
 }: {
@@ -134,19 +139,9 @@ export function GenreStageBackdrop({
       />
     </div>
   );
-}
+});
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
-}
-
-function resolveFlipScale(ch: SceneCharacter): number {
-  if (ch.flipMode === 'flipped') return -1;
-  if (ch.flipMode === 'normal') return 1;
-  return ch.endX < ch.startX ? -1 : 1;
-}
-
-function SceneCharacterSprite({
+const SceneCharacterSprite = memo(function SceneCharacterSprite({
   character,
   theme,
   spriteMeta,
@@ -197,6 +192,7 @@ function SceneCharacterSprite({
         <img
           src={resolvedUrl}
           alt={character.name}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailedSpriteUrl(resolvedUrl ?? null)}
           style={{
@@ -235,9 +231,9 @@ function SceneCharacterSprite({
       )}
     </div>
   );
-}
+});
 
-export function ScenePreviewStage({
+export const ScenePreviewStage = memo(function ScenePreviewStage({
   scene,
   theme,
   resolutionSpec,
@@ -281,7 +277,7 @@ export function ScenePreviewStage({
   const [failedSceneBgUrl, setFailedSceneBgUrl] = useState<string | null>(null);
   const [failedOrigBgUrl, setFailedOrigBgUrl] = useState<string | null>(null);
 
-  const metrics = getStageTypographyMetrics(resolutionSpec);
+  const metrics = useMemo(() => getStageTypographyMetrics(resolutionSpec), [resolutionSpec]);
   const unit = metrics.unit;
 
   const assetMetaMap = useMemo(
@@ -289,19 +285,10 @@ export function ScenePreviewStage({
     [assetMetas],
   );
 
-  const maxDurationMs =
-    scene && scene.characters.length > 0
-      ? Math.max(...scene.characters.map((c) => c.durationMs))
-      : 0;
-
-  const maxBeforeDialogueMs =
-    scene && scene.characters.some((c) => c.timingMode === 'before-dialogue')
-      ? Math.max(
-          ...scene.characters
-            .filter((c) => c.timingMode === 'before-dialogue')
-            .map((c) => c.durationMs),
-        )
-      : 0;
+  const {maxDurationMs, maxBeforeDialogueMs} = useMemo(
+    () => getSceneMotionTiming(scene?.characters ?? []),
+    [scene?.characters],
+  );
 
   const sceneCharactersRef = useRef(scene?.characters ?? []);
   useLayoutEffect(() => {
@@ -345,18 +332,16 @@ export function ScenePreviewStage({
       const nextElapsed = now - startTime;
       const liveCharacters = sceneCharactersRef.current;
       for (const ch of liveCharacters) {
-        const progress = easeOutCubic(Math.min(1, nextElapsed / Math.max(1, ch.durationMs)));
-        const posX = ch.startX + (ch.endX - ch.startX) * progress;
-        const posY = ch.startY + (ch.endY - ch.startY) * progress;
+        const pos = computeCharacterPositionAtTime(ch, nextElapsed);
         const mainEl = mainSpriteRefs.current.get(ch.id);
         if (mainEl) {
-          mainEl.style.left = `${posX}%`;
-          mainEl.style.top = `${posY}%`;
+          mainEl.style.left = `${pos.x}%`;
+          mainEl.style.top = `${pos.y}%`;
         }
         const origEl = origSpriteRefs.current.get(ch.id);
         if (origEl) {
-          origEl.style.left = `${posX}%`;
-          origEl.style.top = `${posY}%`;
+          origEl.style.left = `${pos.x}%`;
+          origEl.style.top = `${pos.y}%`;
         }
       }
 
@@ -515,20 +500,17 @@ export function ScenePreviewStage({
   const fullSceneDialogue =
     resolvedSceneText.dialogueText.trim() || t('preview.defaultDialoguePlaceholder');
 
-  const {
-    visibleText: sceneTypedText,
-    isTyping: isSceneTyping,
-    completeNow: completeSceneTyping,
-  } = useTypewriter({
-    text: fullSceneDialogue,
-    enabled: Boolean(scene) && isMotionTesting,
-    active: showDialogueBox,
-    speedMs: effectiveTypewriter.speedMs,
-    soundId: effectiveTypewriter.sound,
-    muted: audioMuted,
-    volume: audioVolume,
-    runKey: `${scene?.id ?? 'none'}-${resolvedLang}-${motionTestRunId}-${isMotionTesting ? 'test' : 'edit'}`,
-  });
+  const sceneTypewriterRef = useRef<TypewriterTextHandle | null>(null);
+  const [isSceneTyping, setIsSceneTyping] = useState(false);
+  const completeSceneTyping = useCallback(() => {
+    sceneTypewriterRef.current?.completeNow();
+  }, []);
+
+  useEffect(() => {
+    if (!scene || !isMotionTesting) {
+      setIsSceneTyping(false);
+    }
+  }, [scene, isMotionTesting]);
 
   const bgMeta = scene?.backgroundAssetId
     ? assetMetaMap.get(scene.backgroundAssetId)
@@ -758,7 +740,7 @@ export function ScenePreviewStage({
         {scene.characters.map((ch) => {
           const spriteMeta = ch.assetId ? assetMetaMap.get(ch.assetId) : undefined;
           const spriteUrl = ch.assetId ? assetUrls[ch.assetId] : undefined;
-          const flipScale = resolveFlipScale(ch);
+          const flipScale = resolveCharacterFlipScale(ch);
           const scaleFactor = (ch.scale || 100) / 100;
           const isActiveEditChar = !isMotionTesting && ch.id === activeCharacter?.id;
 
@@ -819,7 +801,7 @@ export function ScenePreviewStage({
               {scene.characters.map((ch) => {
                 const spriteMeta = ch.assetId ? assetMetaMap.get(ch.assetId) : undefined;
                 const spriteUrl = ch.assetId ? assetUrls[ch.assetId] : undefined;
-                const flipScale = resolveFlipScale(ch);
+                const flipScale = resolveCharacterFlipScale(ch);
                 const scaleFactor = (ch.scale || 100) / 100;
                 const isActiveEditChar = !isMotionTesting && ch.id === activeCharacter?.id;
 
@@ -1161,16 +1143,20 @@ export function ScenePreviewStage({
                 minHeight: '2.6em',
               }}
             >
-              {sceneTypedText}
-              {isMotionTesting && isSceneTyping && (
-                <span
-                  aria-hidden="true"
-                  className="ms-0.5 inline-block animate-pulse font-bold"
-                  style={{color: theme.accentColor}}
-                >
-                  ▍
-                </span>
-              )}
+              <TypewriterText
+                ref={sceneTypewriterRef}
+                text={fullSceneDialogue}
+                enabled={Boolean(scene) && isMotionTesting}
+                active={showDialogueBox}
+                speedMs={effectiveTypewriter.speedMs}
+                soundId={effectiveTypewriter.sound}
+                muted={audioMuted}
+                volume={audioVolume}
+                runKey={`${scene.id}-${resolvedLang}-${motionTestRunId}-${isMotionTesting ? 'test' : 'edit'}`}
+                cursorColor={theme.accentColor}
+                showCursor={isMotionTesting}
+                onTypingChange={setIsSceneTyping}
+              />
               {isMotionTesting && !isSceneTyping && testCompleted && !hasChoices && (
                 <span
                   aria-hidden="true"
@@ -1200,4 +1186,4 @@ export function ScenePreviewStage({
       </div>
     </ScaledStageFrame>
   );
-}
+});

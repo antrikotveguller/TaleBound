@@ -1,5 +1,4 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {motion, useReducedMotion} from 'motion/react';
 import {ArrowRight} from 'lucide-react';
 import {useI18n} from '../i18n/I18nContext';
 import {getEngineIntroLogoCandidates} from '../utils/introSequence';
@@ -14,7 +13,6 @@ const LOGO_CANDIDATES = getEngineIntroLogoCandidates();
 
 export function IntroSplash({onComplete}: IntroSplashProps) {
   const {t} = useI18n();
-  const prefersReducedMotion = useReducedMotion();
   const [isExiting, setIsExiting] = useState(false);
   const [logoCandidateIdx, setLogoCandidateIdx] = useState(0);
   const [logoError, setLogoError] = useState(false);
@@ -96,12 +94,7 @@ export function IntroSplash({onComplete}: IntroSplashProps) {
           isExiting ? 'opacity-0' : 'opacity-100'
         }`}
       >
-        <motion.div
-          initial={prefersReducedMotion ? {opacity: 1, scale: 1} : {opacity: 0, scale: 0.94}}
-          animate={{opacity: 1, scale: 1}}
-          transition={{duration: prefersReducedMotion ? 0 : 1.2, ease: [0.16, 1, 0.3, 1]}}
-          className="flex items-center justify-center"
-        >
+        <div className="tb-anim-splash-logo flex items-center justify-center">
           {logoError ? (
             <div className="flex h-64 w-64 flex-col items-center justify-center px-6 sm:h-80 sm:w-80">
               <span className="font-display text-3xl font-bold tracking-tight text-[#EED9B7]">
@@ -118,24 +111,15 @@ export function IntroSplash({onComplete}: IntroSplashProps) {
               className="pixelated-art h-64 w-64 object-contain sm:h-80 sm:w-80"
             />
           )}
-        </motion.div>
+        </div>
 
-        <motion.div
-          initial={prefersReducedMotion ? {opacity: 1, y: 0} : {opacity: 0, y: 6}}
-          animate={{opacity: 1, y: 0}}
-          transition={{
-            duration: prefersReducedMotion ? 0 : 0.55,
-            delay: prefersReducedMotion ? 0 : 1.2,
-            ease: [0.16, 1, 0.3, 1],
-          }}
-          className="mt-10 flex w-full flex-col items-center sm:mt-12"
-        >
+        <div className="tb-anim-splash-credit mt-10 flex w-full flex-col items-center sm:mt-12">
           <p className="max-w-full whitespace-nowrap text-center text-[clamp(9.5px,2.7vw,13px)] font-normal leading-snug tracking-[0.01em] text-[#C8B9A3]">
             Developed by <strong className="font-bold text-[#EED9B7]">Arif Kılıç</strong>
             {' · '}
             Built with <strong className="font-bold text-[#EED9B7]">Google AI Studio</strong>
           </p>
-        </motion.div>
+        </div>
       </div>
     </div>
   );

@@ -630,21 +630,25 @@ function trimMediaCache(cache) {
 function precacheLimitedList(cacheName, urls, totalBudgetBytes) {
   return caches.open(cacheName).then(function (cache) {
     var usedBytes = 0;
-    return urls.reduce(function (chain, relUrl) {
-      return chain.then(function () {
-        if (usedBytes >= totalBudgetBytes) return;
-        return fetch(new Request(relUrl, { cache: 'reload' }))
-          .then(function (res) {
-            if (!res || res.status !== 200) return;
-            var size = getResponseSize(res);
-            if (size > MAX_SINGLE_MEDIA_BYTES) return;
-            if (usedBytes + size > totalBudgetBytes) return;
-            usedBytes += size;
-            return cache.put(relUrl, res.clone());
-          })
-          .catch(function () {});
-      });
-    }, Promise.resolve());
+    var idx = 0;
+    function next() {
+      if (idx >= urls.length || usedBytes >= totalBudgetBytes) {
+        return Promise.resolve();
+      }
+      var relUrl = urls[idx++];
+      return fetch(new Request(relUrl, { cache: 'reload' }))
+        .then(function (res) {
+          if (!res || res.status !== 200) return;
+          var size = getResponseSize(res);
+          if (size > MAX_SINGLE_MEDIA_BYTES) return;
+          if (usedBytes + size > totalBudgetBytes) return;
+          usedBytes += size;
+          return cache.put(relUrl, res);
+        })
+        .catch(function () {})
+        .then(next);
+    }
+    return next();
   });
 }
 
@@ -747,7 +751,9 @@ function handleCacheFirst(request, cacheName, checkSizeBudget) {
         return res;
       }).catch(function () {
         if (OFFLINE_URL && request.destination === 'document') {
-          return caches.match(OFFLINE_URL);
+          return caches.open(SHELL_CACHE).then(function (shellCache) {
+            return shellCache.match(OFFLINE_URL);
+          });
         }
         return new Response('', { status: 504 });
       });
@@ -1118,28 +1124,36 @@ export function buildPwaClientScript(params: {
       window.location.reload();
     });
 
-    navigator.serviceWorker.register('./sw.js', { scope: './' })
-      .then(function (reg) {
-        if (reg.waiting && navigator.serviceWorker.controller) {
-          waitingWorker = reg.waiting;
-          renderUpdateBanner();
-        }
-        reg.addEventListener('updatefound', function () {
-          var newWorker = reg.installing;
-          if (!newWorker) return;
-          newWorker.addEventListener('statechange', function () {
-            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              waitingWorker = newWorker;
-              renderUpdateBanner();
-            }
+    function registerServiceWorker() {
+      navigator.serviceWorker.register('./sw.js', { scope: './' })
+        .then(function (reg) {
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            waitingWorker = reg.waiting;
+            renderUpdateBanner();
+          }
+          reg.addEventListener('updatefound', function () {
+            var newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', function () {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                waitingWorker = newWorker;
+                renderUpdateBanner();
+              }
+            });
           });
+        })
+        .catch(function (err) {
+          if (typeof console !== 'undefined' && console.warn) {
+            console.warn('[TaleBound PWA] Service Worker registration skipped:', err);
+          }
         });
-      })
-      .catch(function (err) {
-        if (typeof console !== 'undefined' && console.warn) {
-          console.warn('[TaleBound PWA] Service Worker registration skipped:', err);
-        }
-      });
+    }
+
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(registerServiceWorker, { timeout: 1500 });
+    } else {
+      window.setTimeout(registerServiceWorker, 120);
+    }
   }
 
   if (document.readyState === 'loading') {

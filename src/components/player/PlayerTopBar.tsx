@@ -66,17 +66,17 @@ export function PlayerTopBar({
                 : activeSpeaker?.trim() || '';
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] px-4 py-2.5 sm:px-6">
-      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] px-3 py-2 sm:gap-3 sm:px-6 sm:py-2.5">
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
         <span className="truncate font-display text-sm font-semibold text-[var(--ui-text)]">
           {gameTitle || t('appName')}
         </span>
         {subtitleText && (
           <>
-            <span aria-hidden="true" className="text-[var(--ui-text-subtle)]">
+            <span aria-hidden="true" className="hidden text-[var(--ui-text-subtle)] sm:inline">
               ·
             </span>
-            <span className="truncate text-xs text-[var(--ui-text-muted)] whitespace-nowrap">
+            <span className="hidden truncate text-xs text-[var(--ui-text-muted)] whitespace-nowrap sm:inline">
               {subtitleText}
             </span>
           </>
@@ -86,7 +86,7 @@ export function PlayerTopBar({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         {allGameLanguages.length > 1 && (
           <div className="hidden items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2 py-1 md:flex">
             <Languages className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
@@ -113,17 +113,17 @@ export function PlayerTopBar({
           type="button"
           onClick={onToggleFullscreen}
           aria-label={isFullscreen ? t('resolution.exitFullscreen') : t('resolution.fullscreen')}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-accent-border)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-accent-border)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap sm:min-w-0 sm:px-3"
         >
           {isFullscreen ? (
             <>
-              <Minimize2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
-              <span>{t('resolution.exitFullscreen')}</span>
+              <Minimize2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" aria-hidden="true" />
+              <span className="hidden sm:inline">{t('resolution.exitFullscreen')}</span>
             </>
           ) : (
             <>
-              <Maximize2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
-              <span>{t('resolution.fullscreen')}</span>
+              <Maximize2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" aria-hidden="true" />
+              <span className="hidden sm:inline">{t('resolution.fullscreen')}</span>
             </>
           )}
         </button>
@@ -132,16 +132,16 @@ export function PlayerTopBar({
           type="button"
           onClick={onToggleMute}
           aria-label={isMuted ? t('player.unmute') : t('player.mute')}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap sm:min-w-0 sm:px-3"
         >
           {isMuted ? (
             <>
-              <VolumeX className="h-3.5 w-3.5 text-[var(--ui-text-muted)]" />
+              <VolumeX className="h-3.5 w-3.5 text-[var(--ui-text-muted)]" aria-hidden="true" />
               <span className="hidden sm:inline">{t('player.unmute')}</span>
             </>
           ) : (
             <>
-              <Volume2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" />
+              <Volume2 className="h-3.5 w-3.5 text-[var(--ui-accent-fg)]" aria-hidden="true" />
               <span className="hidden sm:inline">{t('player.mute')}</span>
             </>
           )}
@@ -151,10 +151,12 @@ export function PlayerTopBar({
           <button
             type="button"
             onClick={onOpenSystemMenu}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+            aria-label={t('player.menuBtn')}
+            data-testid="player-topbar-menu-btn"
+            className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
           >
-            <Menu className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t('player.menuBtn')}</span>
+            <Menu className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t('player.menuBtn')}</span>
           </button>
         )}
 
@@ -162,9 +164,10 @@ export function PlayerTopBar({
           <button
             type="button"
             onClick={onReturnToMenu}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+            aria-label={t('player.backToMenu')}
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--ui-text)] transition-colors hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-surface-hover)] whitespace-nowrap sm:min-w-0 sm:px-3"
           >
-            <Home className="h-3.5 w-3.5" />
+            <Home className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">{t('player.backToMenu')}</span>
           </button>
         )}
@@ -172,10 +175,11 @@ export function PlayerTopBar({
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface-2)] px-3 py-1.5 text-xs font-semibold text-[var(--ui-text)] transition-colors hover:bg-[var(--ui-surface-hover)] whitespace-nowrap"
+          aria-label={t('player.close')}
+          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface-2)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ui-text)] transition-colors hover:bg-[var(--ui-surface-hover)] whitespace-nowrap sm:min-w-0 sm:px-3"
         >
-          <X className="h-3.5 w-3.5" />
-          <span>{t('player.close')}</span>
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">{t('player.close')}</span>
         </button>
       </div>
     </div>

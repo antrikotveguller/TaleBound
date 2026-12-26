@@ -1,4 +1,5 @@
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
+import {loadJsZip} from '../utils/loadJsZip';
 import {
   AssetKind,
   AssetMeta,
@@ -1644,7 +1645,8 @@ export async function exportProjectZipBackup(
 ): Promise<{blob: Blob; fileName: string; assetCount: number}> {
   const includeAssets = options?.includeAssetsFromDb ?? true;
   const activeIds = collectActiveProjectAssetIds(project);
-  const zip = new JSZip();
+  const JSZipCtor = await loadJsZip();
+  const zip = new JSZipCtor();
   const assetsFolder = zip.folder('assets');
   const usedEntryNames = new Set<string>();
   const manifestAssets: ZipBackupAssetManifestEntry[] = [];
@@ -1921,7 +1923,8 @@ export async function inspectZipBackupForImport(
 
   let zip: JSZip;
   try {
-    zip = await JSZip.loadAsync(zipSource);
+    const JSZipCtor = await loadJsZip();
+    zip = await JSZipCtor.loadAsync(zipSource);
   } catch {
     throw new Error('Bozuk veya okunamayan TaleBound ZIP arşivi.');
   }

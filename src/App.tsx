@@ -11,7 +11,6 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import {BetaWelcomeModal} from './components/BetaWelcomeModal';
 import {ConfirmImportModal} from './components/ConfirmImportModal';
 import {ConfirmResetModal} from './components/ConfirmResetModal';
 import type {EffectCompareState} from './components/DitherLabPanel';
@@ -26,10 +25,10 @@ import {DragAssetProvider} from './context/DragAssetContext';
 import {createDefaultAboutProfile} from './data/aboutDefaults';
 import type {ProjectBackupInspection} from './db/indexedDb';
 import {useTaleboundProject} from './hooks/useTaleboundProject';
-import {translate} from './i18n';
+import {translate} from './i18n/runtime';
 import {applyDocumentLanguageAttributes, I18nProvider} from './i18n/I18nContext';
 import {getInitialUiLanguage} from './i18n/languageDetection';
-import type {WizardStep} from './types/project';
+import type {StageLocation, WizardStep} from './types/project';
 import {lazyWithRetry} from './utils/lazyWithRetry';
 import {
   registerTaleBoundServiceWorker,
@@ -39,6 +38,9 @@ import {
 import {getSavedUiThemeFromStorage, isDarkUiTheme} from './utils/uiThemes';
 import {collectReferencedAssetIds} from './utils/virtualFs';
 
+const BetaWelcomeModal = lazyWithRetry(() =>
+  import('./components/BetaWelcomeModal').then((m) => ({default: m.BetaWelcomeModal})),
+);
 const AboutContactModal = lazyWithRetry(() =>
   import('./components/AboutContactModal').then((m) => ({default: m.AboutContactModal})),
 );
@@ -76,6 +78,8 @@ const AppIdentityEditorModal = lazyWithRetry(() =>
     default: m.AppIdentityEditorModal,
   })),
 );
+
+const EMPTY_LOCATIONS: StageLocation[] = [];
 
 function StepChunkFallback() {
   return (
@@ -126,6 +130,7 @@ export default function App() {
   const swHandleRef = useRef<SwUpdateHandle | null>(null);
 
   useEffect(() => {
+    delete document.documentElement.dataset.tbBooting;
     window.__TALEBOUND_BOOT__?.markOk();
   }, []);
 
@@ -207,9 +212,18 @@ export default function App() {
     }
   };
 
-  const handleChangeEffectCompare = (patch: Partial<EffectCompareState>) => {
+  const handleChangeEffectCompare = useCallback((patch: Partial<EffectCompareState>) => {
     setEffectCompare((prev) => ({...prev, ...patch}));
-  };
+  }, []);
+
+  const handleOpenSettings = useCallback(() => setIsSettingsOpen(true), []);
+  const handleOpenAbout = useCallback(() => setIsAboutOpen(true), []);
+  const handleOpenGuide = useCallback(() => setIsGuideOpen(true), []);
+  const handleOpenLegal = useCallback(() => setIsLegalOpen(true), []);
+  const handleOpenPlayer = useCallback(() => setIsPlayerOpen(true), []);
+  const handleRequestNewProject = useCallback(() => setIsResetModalOpen(true), []);
+  const handleToggleMedia = useCallback(() => setIsMediaOpen((prev) => !prev), []);
+  const handleClearPickTarget = useCallback(() => setPointPickTarget(null), []);
 
   const handleSplashComplete = useCallback(() => {
     setShowSplash(false);
@@ -360,96 +374,117 @@ export default function App() {
     }
   };
 
-  const triggerMotionTest = () => {
+  const triggerMotionTest = useCallback(() => {
     setPointPickTarget(null);
     setIsMotionTesting(true);
     setMotionTestRunId((prev) => prev + 1);
-  };
+  }, []);
 
-  const stopMotionTest = () => {
+  const stopMotionTest = useCallback(() => {
     setIsMotionTesting(false);
-  };
+  }, []);
 
-  const handleSetScenePoint = (
-    sceneId: string,
-    characterId: string,
-    target: 'A' | 'B',
-    x: number,
-    y: number,
-  ) => {
-    updateSceneCharacter(
-      sceneId,
-      characterId,
-      target === 'A' ? {startX: x, startY: y} : {endX: x, endY: y},
-    );
-  };
+  const handleSetScenePoint = useCallback(
+    (
+      sceneId: string,
+      characterId: string,
+      target: 'A' | 'B',
+      x: number,
+      y: number,
+    ) => {
+      updateSceneCharacter(
+        sceneId,
+        characterId,
+        target === 'A' ? {startX: x, startY: y} : {endX: x, endY: y},
+      );
+    },
+    [updateSceneCharacter],
+  );
 
-  const handleAssignMenuBackground = (assetId: string, fileName?: string) => {
-    updateMainMenu({backgroundAssetId: assetId});
-    const label = fileName ?? assetMetas.find((m) => m.assetId === assetId)?.fileName ?? '';
-    if (label) {
-      showNotice('success', t('dragDrop.assignedBgNotice', {fileName: label}));
-    }
-  };
+  const handleAssignMenuBackground = useCallback(
+    (assetId: string, fileName?: string) => {
+      updateMainMenu({backgroundAssetId: assetId});
+      const label = fileName ?? assetMetas.find((m) => m.assetId === assetId)?.fileName ?? '';
+      if (label) {
+        showNotice('success', t('dragDrop.assignedBgNotice', {fileName: label}));
+      }
+    },
+    [updateMainMenu, assetMetas, showNotice, uiLanguage],
+  );
 
-  const handleAssignMenuMusic = (assetId: string, fileName?: string) => {
-    updateMainMenu({musicAssetId: assetId});
-    const label = fileName ?? assetMetas.find((m) => m.assetId === assetId)?.fileName ?? '';
-    if (label) {
-      showNotice('success', t('dragDrop.assignedAudioNotice', {fileName: label}));
-    }
-  };
+  const handleAssignMenuMusic = useCallback(
+    (assetId: string, fileName?: string) => {
+      updateMainMenu({musicAssetId: assetId});
+      const label = fileName ?? assetMetas.find((m) => m.assetId === assetId)?.fileName ?? '';
+      if (label) {
+        showNotice('success', t('dragDrop.assignedAudioNotice', {fileName: label}));
+      }
+    },
+    [updateMainMenu, assetMetas, showNotice, uiLanguage],
+  );
 
-  const handleAssignSceneBackground = (sceneId: string, assetId: string, fileName?: string) => {
-    updateScene(sceneId, {backgroundAssetId: assetId});
-    const label = fileName ?? assetMetas.find((m) => m.assetId === assetId)?.fileName ?? '';
-    if (label) {
-      showNotice('success', t('dragDrop.assignedBgNotice', {fileName: label}));
-    }
-  };
+  const handleAssignSceneBackground = useCallback(
+    (sceneId: string, assetId: string, fileName?: string) => {
+      updateScene(sceneId, {backgroundAssetId: assetId});
+      const label = fileName ?? assetMetas.find((m) => m.assetId === assetId)?.fileName ?? '';
+      if (label) {
+        showNotice('success', t('dragDrop.assignedBgNotice', {fileName: label}));
+      }
+    },
+    [updateScene, assetMetas, showNotice, uiLanguage],
+  );
 
-  const handleAssignCharacterSprite = (
-    sceneId: string,
-    characterId: string,
-    assetId: string,
-    fileName?: string,
-  ) => {
-    updateSceneCharacter(sceneId, characterId, {assetId});
-    const label = fileName ?? assetMetas.find((m) => m.assetId === assetId)?.fileName ?? '';
-    if (label) {
-      showNotice('success', t('dragDrop.assignedCharNotice', {fileName: label}));
-    }
-  };
+  const handleAssignCharacterSprite = useCallback(
+    (
+      sceneId: string,
+      characterId: string,
+      assetId: string,
+      fileName?: string,
+    ) => {
+      updateSceneCharacter(sceneId, characterId, {assetId});
+      const label = fileName ?? assetMetas.find((m) => m.assetId === assetId)?.fileName ?? '';
+      if (label) {
+        showNotice('success', t('dragDrop.assignedCharNotice', {fileName: label}));
+      }
+    },
+    [updateSceneCharacter, assetMetas, showNotice, uiLanguage],
+  );
 
-  const handleUploadDroppedImageToScene = async (
-    sceneId: string,
-    file: File,
-    target: 'bg' | 'char',
-    characterId?: string,
-  ) => {
-    const asset = await uploadAssetToPool(file, 'image', {
-      folderPath: target === 'char' ? 'characters' : 'backgrounds',
-    });
-    if (!asset) return;
-    if (target === 'char' && characterId) {
-      updateSceneCharacter(sceneId, characterId, {assetId: asset.assetId});
-      showNotice('success', t('dragDrop.assignedCharNotice', {fileName: asset.fileName}));
-    } else {
-      updateScene(sceneId, {backgroundAssetId: asset.assetId});
-      showNotice('success', t('dragDrop.assignedBgNotice', {fileName: asset.fileName}));
-    }
-  };
+  const handleUploadDroppedImageToScene = useCallback(
+    async (
+      sceneId: string,
+      file: File,
+      target: 'bg' | 'char',
+      characterId?: string,
+    ) => {
+      const asset = await uploadAssetToPool(file, 'image', {
+        folderPath: target === 'char' ? 'characters' : 'backgrounds',
+      });
+      if (!asset) return;
+      if (target === 'char' && characterId) {
+        updateSceneCharacter(sceneId, characterId, {assetId: asset.assetId});
+        showNotice('success', t('dragDrop.assignedCharNotice', {fileName: asset.fileName}));
+      } else {
+        updateScene(sceneId, {backgroundAssetId: asset.assetId});
+        showNotice('success', t('dragDrop.assignedBgNotice', {fileName: asset.fileName}));
+      }
+    },
+    [uploadAssetToPool, updateSceneCharacter, updateScene, showNotice, uiLanguage],
+  );
 
-  const handleUploadDroppedMediaToMenu = async (file: File, kind: 'image' | 'audio') => {
-    const asset = await uploadMediaAsset(file, kind);
-    if (!asset) return;
-    showNotice(
-      'success',
-      t(kind === 'audio' ? 'dragDrop.assignedAudioNotice' : 'dragDrop.assignedBgNotice', {
-        fileName: asset.fileName,
-      }),
-    );
-  };
+  const handleUploadDroppedMediaToMenu = useCallback(
+    async (file: File, kind: 'image' | 'audio') => {
+      const asset = await uploadMediaAsset(file, kind);
+      if (!asset) return;
+      showNotice(
+        'success',
+        t(kind === 'audio' ? 'dragDrop.assignedAudioNotice' : 'dragDrop.assignedBgNotice', {
+          fileName: asset.fileName,
+        }),
+      );
+    },
+    [uploadMediaAsset, showNotice, uiLanguage],
+  );
 
   const backgroundUrl =
     project?.mainMenu.backgroundAssetId ? assetUrls[project.mainMenu.backgroundAssetId] : undefined;
@@ -478,14 +513,14 @@ export default function App() {
           saveStatus={saveStatus}
           uiTheme={uiTheme}
           onChangeUiTheme={setUiTheme}
-          onOpenSettings={() => setIsSettingsOpen(true)}
-          onOpenAbout={() => setIsAboutOpen(true)}
-          onOpenGuide={() => setIsGuideOpen(true)}
-          onOpenLegal={() => setIsLegalOpen(true)}
-          onOpenPlayer={() => setIsPlayerOpen(true)}
+          onOpenSettings={handleOpenSettings}
+          onOpenAbout={handleOpenAbout}
+          onOpenGuide={handleOpenGuide}
+          onOpenLegal={handleOpenLegal}
+          onOpenPlayer={handleOpenPlayer}
           onExportJson={exportProjectJson}
           onImportJson={handleRequestImportJson}
-          onRequestNewProject={() => setIsResetModalOpen(true)}
+          onRequestNewProject={handleRequestNewProject}
         />
 
         {project && (
@@ -495,7 +530,7 @@ export default function App() {
               onSelectStep={setStep}
               isMediaOpen={isMediaOpen}
               mediaCount={assetMetas.length}
-              onToggleMedia={() => setIsMediaOpen((prev) => !prev)}
+              onToggleMedia={handleToggleMedia}
             />
             {isMediaOpen && (
               <Suspense fallback={null}>
@@ -932,7 +967,7 @@ export default function App() {
                     currentStep={project.currentStep}
                     assetMetas={assetMetas}
                     assetUrls={assetUrls}
-                    locations={project.locations ?? []}
+                    locations={project.locations ?? EMPTY_LOCATIONS}
                     activeCharacterId={activeCharacterId}
                     pointPickTarget={pointPickTarget}
                     isMotionTesting={isMotionTesting}
@@ -941,7 +976,7 @@ export default function App() {
                     onChangeCompareState={handleChangeEffectCompare}
                     onUpdateAudioSettings={updateAudioSettings}
                     onSetScenePoint={handleSetScenePoint}
-                    onClearPickTarget={() => setPointPickTarget(null)}
+                    onClearPickTarget={handleClearPickTarget}
                     onTriggerMotionTest={triggerMotionTest}
                     onStopMotionTest={stopMotionTest}
                     onAssignMenuBackground={handleAssignMenuBackground}
@@ -998,7 +1033,7 @@ export default function App() {
                       currentStep={project.currentStep}
                       assetMetas={assetMetas}
                       assetUrls={assetUrls}
-                      locations={project.locations ?? []}
+                      locations={project.locations ?? EMPTY_LOCATIONS}
                       activeCharacterId={activeCharacterId}
                       pointPickTarget={pointPickTarget}
                       isMotionTesting={isMotionTesting}
@@ -1007,7 +1042,7 @@ export default function App() {
                       onChangeCompareState={handleChangeEffectCompare}
                       onUpdateAudioSettings={updateAudioSettings}
                       onSetScenePoint={handleSetScenePoint}
-                      onClearPickTarget={() => setPointPickTarget(null)}
+                      onClearPickTarget={handleClearPickTarget}
                       onTriggerMotionTest={triggerMotionTest}
                       onStopMotionTest={stopMotionTest}
                       onAssignMenuBackground={handleAssignMenuBackground}
@@ -1027,10 +1062,14 @@ export default function App() {
         )}
       </main>
 
-      <BetaWelcomeModal
-        isOpen={!showSplash && isBetaWelcomeOpen}
-        onClose={() => setIsBetaWelcomeOpen(false)}
-      />
+      {!showSplash && isBetaWelcomeOpen && (
+        <Suspense fallback={null}>
+          <BetaWelcomeModal
+            isOpen
+            onClose={() => setIsBetaWelcomeOpen(false)}
+          />
+        </Suspense>
+      )}
 
       <ConfirmResetModal
         isOpen={isResetModalOpen}

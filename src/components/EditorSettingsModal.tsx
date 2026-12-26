@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useState} from 'react';
 import {Check, ChevronDown, ChevronUp, Globe, Palette, RotateCcw, Search, Settings, X} from 'lucide-react';
-import {CORE_LANGUAGE_NAMES} from '../i18n';
+import {CORE_LANGUAGE_NAMES} from '../i18n/runtime';
 import {useI18n} from '../i18n/I18nContext';
 import {
   CORE_UI_LANGUAGES,

@@ -1,5 +1,4 @@
 import {useEffect, useRef} from 'react';
-import {motion, useReducedMotion} from 'motion/react';
 import {
   ExternalLink,
   Github,
@@ -206,7 +205,6 @@ const FOCUSABLE_SELECTOR = [
 export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
   const {lang, direction} = useI18n();
   const copy = BETA_WELCOME_COPY[resolveCoreUiFallback(lang)];
-  const prefersReducedMotion = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -274,7 +272,7 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
   if (!isOpen) return null;
 
   return (
-    <motion.div
+    <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="beta-welcome-title"
@@ -282,20 +280,14 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
       lang={lang}
       dir={direction}
       onClick={onClose}
-      initial={prefersReducedMotion ? {opacity: 1} : {opacity: 0}}
-      animate={{opacity: 1}}
-      transition={{duration: prefersReducedMotion ? 0 : 0.2, ease: 'easeOut'}}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-scrim)] p-3 backdrop-blur-[2px] sm:p-5"
+      className="tb-anim-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-scrim)] p-3 backdrop-blur-[2px] sm:p-5"
     >
-      <motion.div
+      <div
         ref={panelRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{boxShadow: 'var(--ui-modal-shadow)'}}
-        initial={prefersReducedMotion ? {opacity: 1, scale: 1, y: 0} : {opacity: 0, scale: 0.96, y: 8}}
-        animate={{opacity: 1, scale: 1, y: 0}}
-        transition={{duration: prefersReducedMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1]}}
-        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] text-[var(--ui-text)] focus:outline-none sm:max-h-[85vh]"
+        className="tb-anim-modal-panel flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] text-[var(--ui-text)] focus:outline-none sm:max-h-[85vh]"
       >
         {/* Modal Header */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-4 py-3 sm:px-5">
@@ -488,7 +480,7 @@ export function BetaWelcomeModal({isOpen, onClose}: BetaWelcomeModalProps) {
             {copy.closeLabel}
           </button>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }

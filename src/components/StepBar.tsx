@@ -1,3 +1,4 @@
+import {memo} from 'react';
 import {Check, FolderOpen} from 'lucide-react';
 import {useI18n} from '../i18n/I18nContext';
 import {WizardStep} from '../types/project';
@@ -18,7 +19,7 @@ const STEP_META: Array<{step: WizardStep; titleKey: string; subKey: string}> = [
   {step: 5, titleKey: 'steps.items.s5Title', subKey: 'steps.items.s5Sub'},
 ];
 
-export function StepBar({
+export const StepBar = memo(function StepBar({
   currentStep,
   onSelectStep,
   isMediaOpen = false,
@@ -125,4 +126,4 @@ export function StepBar({
       </div>
     </nav>
   );
-}
+});

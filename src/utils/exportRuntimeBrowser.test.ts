@@ -358,11 +358,13 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
       expect(doc.querySelector('.vn-modal-card')?.textContent).toContain('Anahtarla Aç');
       (doc.querySelector('.vn-modal-card .panel-head .nav-btn') as HTMLButtonElement)?.click();
 
-      // Open System Menu (Menü) -> Save to Slot 1
-      const menuBtn = Array.from(doc.querySelectorAll('.vn-action-btn')).find(
-        (b) => b.textContent === 'Menü',
-      ) as HTMLButtonElement;
-      menuBtn.click();
+      // Verify dialogue-nav has NO Menü button and ONLY ONE top-right HUD Menü button exists
+      const navBtnsAfter = Array.from(doc.querySelectorAll('.dialogue-nav button')) as HTMLButtonElement[];
+      expect(navBtnsAfter.some((b) => b.textContent?.trim() === 'Menü')).toBe(false);
+      const hudMenuBtn = doc.querySelector('[data-hud-menu="1"]') as HTMLButtonElement;
+      expect(hudMenuBtn).not.toBeNull();
+      expect(hudMenuBtn.textContent).toBe('Menü');
+      hudMenuBtn.click();
       expect(doc.querySelector('.vn-modal-card')?.textContent).toContain('Ana Menüye Dön');
 
       const saveMenuBtn = Array.from(doc.querySelectorAll('.vn-modal-card button')).find(
@@ -523,8 +525,12 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
       expect(afterAuto['0']?.autoSave).toBe(true);
       expect(afterAuto['0']?.sceneId).toBe('s2');
 
-      // Manual save to slot 1
-      const menuBtn = Array.from(doc.querySelectorAll('.vn-action-btn')).find((b) => b.textContent === 'Menü') as HTMLButtonElement;
+      // Manual save to slot 1 via top-right HUD Menü button (dialogue bar has no Menü button)
+      expect(
+        Array.from(doc.querySelectorAll('.dialogue-nav button')).some((b) => b.textContent === 'Menü'),
+      ).toBe(false);
+      const menuBtn = doc.querySelector('[data-hud-menu="1"]') as HTMLButtonElement;
+      expect(menuBtn).not.toBeNull();
       menuBtn.click();
       const openSave = Array.from(doc.querySelectorAll('.vn-modal-card button')).find((b) => b.textContent === 'Kaydet') as HTMLButtonElement;
       openSave.click();
@@ -535,7 +541,7 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
       (Array.from(slot1Card.querySelectorAll('button')).find((b) => b.textContent === 'Kaydet') as HTMLButtonElement).click();
 
       // Verify overwrite confirmation bar appears without window.confirm
-      menuBtn.click();
+      (doc.querySelector('[data-hud-menu="1"]') as HTMLButtonElement).click();
       (Array.from(doc.querySelectorAll('.vn-modal-card button')).find((b) => b.textContent === 'Kaydet') as HTMLButtonElement).click();
       const slot1Again = doc.querySelector('[data-save-slot="1"]') as HTMLElement;
       (Array.from(slot1Again.querySelectorAll('button')).find((b) => b.textContent === 'Kaydet') as HTMLButtonElement).click();
@@ -939,11 +945,10 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
       (docB.querySelector('.tb-intro-screen') as HTMLElement)?.click();
       (docB.querySelector('.start-btn') as HTMLButtonElement)?.click();
 
-      // Tab A saves to Slot 1
+      // Tab A saves to Slot 1 via top-right HUD Menü
       fakeNow = 100100;
-      const menuBtnA = Array.from(docA.querySelectorAll('.vn-action-btn')).find(
-        (b) => b.textContent === 'Menü',
-      ) as HTMLButtonElement;
+      const menuBtnA = docA.querySelector('[data-hud-menu="1"]') as HTMLButtonElement;
+      expect(menuBtnA).not.toBeNull();
       menuBtnA.click();
       const saveTabBtnA = Array.from(docA.querySelectorAll('.vn-modal-card button')).find(
         (b) => b.textContent === 'Kaydet',
@@ -951,11 +956,10 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
       saveTabBtnA.click();
       (docA.querySelector('[data-save-slot="1"] button') as HTMLButtonElement)?.click();
 
-      // Tab B saves to Slot 2 (without reloading Slot 1 first in memory) -> Slot 1 must remain!
+      // Tab B saves to Slot 2 via top-right HUD Menü (without reloading Slot 1 first in memory) -> Slot 1 must remain!
       fakeNow = 100200;
-      const menuBtnB = Array.from(docB.querySelectorAll('.vn-action-btn')).find(
-        (b) => b.textContent === 'Menü',
-      ) as HTMLButtonElement;
+      const menuBtnB = docB.querySelector('[data-hud-menu="1"]') as HTMLButtonElement;
+      expect(menuBtnB).not.toBeNull();
       menuBtnB.click();
       const saveTabBtnB = Array.from(docB.querySelectorAll('.vn-modal-card button')).find(
         (b) => b.textContent === 'Kaydet',
@@ -975,7 +979,7 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
         (b) => b.textContent === 'Ana Menüye Dön',
       );
       if (!homeBtnB) {
-        menuBtnB.click();
+        (docB.querySelector('[data-hud-menu="1"]') as HTMLButtonElement).click();
       }
       const hudMuteB = docB.querySelector('[data-hud-mute]') as HTMLButtonElement;
       hudMuteB?.click();
@@ -1181,4 +1185,172 @@ describe('exportRuntime real DOM + script execution (JSDOM)', () => {
       dom.window.close();
     }
   });
+
+  it('Top-right HUD Menu button opens System Menu, supports all options/close/resume, and no Menu button exists in dialogue-nav', () => {
+    const {dom, doc} = buildSixSceneExportDom();
+    try {
+      expect(
+        Array.from(doc.querySelectorAll('.dialogue-nav button')).some((b) => b.textContent === 'Menü'),
+      ).toBe(false);
+      const hudMenuBtn = doc.querySelector('[data-hud-menu="1"]') as HTMLButtonElement;
+      expect(hudMenuBtn).not.toBeNull();
+      expect(hudMenuBtn.textContent).toBe('Menü');
+      expect(
+        Array.from(doc.querySelectorAll('button')).filter((b) => b.textContent === 'Menü'),
+      ).toHaveLength(1);
+
+      // Open System Menu from top-right HUD button
+      hudMenuBtn.click();
+      expect(doc.querySelector('.vn-modal-card')?.textContent).toContain('Oyun Menüsü');
+
+      // Open Settings and close back to gameplay
+      const settingsBtn = Array.from(doc.querySelectorAll('.vn-modal-card button')).find(
+        (b) => b.textContent === 'Ayarlar',
+      ) as HTMLButtonElement;
+      settingsBtn.click();
+      expect(doc.querySelector('.vn-modal-card')?.textContent).toContain('Metin Hızı');
+      (doc.querySelector('.vn-modal-card .panel-head .nav-btn') as HTMLButtonElement).click();
+      expect(doc.querySelector('.vn-modal-card')).toBeNull();
+      expect(doc.querySelector('.dialogue-text')?.textContent).toBeDefined();
+
+      // Re-open via HUD Menu and close via Escape key
+      (doc.querySelector('[data-hud-menu="1"]') as HTMLButtonElement).click();
+      expect(doc.querySelector('.vn-modal-card')?.textContent).toContain('Oyun Menüsü');
+      dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'Escape'}));
+      expect(doc.querySelector('.vn-modal-card')).toBeNull();
+
+      // Re-open via HUD Menu -> Devam Et closes back to gameplay
+      (doc.querySelector('[data-hud-menu="1"]') as HTMLButtonElement).click();
+      const resumeBtn = Array.from(doc.querySelectorAll('.vn-modal-card button')).find(
+        (b) => b.textContent === 'Devam Et',
+      ) as HTMLButtonElement;
+      resumeBtn.click();
+      expect(doc.querySelector('.vn-modal-card')).toBeNull();
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('preserves stage DOM nodes across modal/toast cycles, sets decoding=async on images, coalesces resize, and pauses/resumes on visibilitychange', () => {
+    const project = createDefaultProject('tr');
+    project.scenes = [
+      {
+        ...project.scenes[0],
+        id: 'p4_s1',
+        speakerName: 'Ela',
+        dialogueText: 'Birinci sahne metni.',
+        backgroundAssetId: 'bg_1',
+        musicMode: 'custom',
+        musicAssetId: 'bgm_1',
+        characters: [
+          {
+            ...createDefaultCharacter(1, 'tr'),
+            assetId: 'char_1',
+          },
+        ],
+        choices: [],
+        nextSceneId: null,
+      },
+    ];
+
+    const html = buildStandaloneGameHtml(project, {
+      bg_1: {url: VALID_PNG_DATA_URL, pixelArt: false},
+      char_1: {url: VALID_PNG_DATA_URL, pixelArt: false},
+      bgm_1: {url: 'assets/theme.mp3', pixelArt: false},
+    });
+
+    let rafCalls = 0;
+    let bgmPauseCalls = 0;
+    let bgmPlayCalls = 0;
+    let visState: 'visible' | 'hidden' = 'visible';
+
+    const dom = new JSDOM(html, {
+      runScripts: 'dangerously',
+      pretendToBeVisual: true,
+      url: 'https://talebound.local/phase4.html',
+      beforeParse(win: Window & Record<string, unknown>) {
+        win.requestAnimationFrame = (cb: FrameRequestCallback) => {
+          rafCalls += 1;
+          return win.setTimeout(() => cb(16), 0) as unknown as number;
+        };
+        win.cancelAnimationFrame = (id: number) => {
+          win.clearTimeout(id);
+        };
+        Object.defineProperty(win.document, 'visibilityState', {
+          configurable: true,
+          get: () => visState,
+        });
+        const proto = (win.HTMLMediaElement as {prototype?: Record<string, unknown>})?.prototype;
+        if (proto) {
+          let isPaused = true;
+          Object.defineProperty(proto, 'paused', {
+            configurable: true,
+            get: () => isPaused,
+          });
+          proto.pause = function () {
+            isPaused = true;
+            bgmPauseCalls += 1;
+          };
+          proto.play = function () {
+            isPaused = false;
+            bgmPlayCalls += 1;
+            return Promise.resolve();
+          };
+        }
+      },
+    });
+
+    try {
+      const doc = dom.window.document;
+      (doc.querySelector('.tb-intro-screen') as HTMLElement)?.click();
+      (doc.querySelector('.start-btn') as HTMLElement)?.click();
+
+      const bgImgBefore = doc.querySelector('img.bg-layer') as HTMLImageElement;
+      const charImgBefore = doc.querySelector('img.char-sprite') as HTMLImageElement;
+      const dlgBoxBefore = doc.querySelector('.dialogue-box') as HTMLElement;
+      expect(bgImgBefore?.decoding).toBe('async');
+      expect(charImgBefore?.decoding).toBe('async');
+
+      // Opening and closing System Menu + History must NOT recreate stage image or dialogue box nodes
+      (doc.querySelector('[data-hud-menu="1"]') as HTMLButtonElement).click();
+      expect(doc.querySelector('.vn-modal-card')).not.toBeNull();
+      expect(doc.querySelector('img.bg-layer')).toBe(bgImgBefore);
+      expect(doc.querySelector('.dialogue-box')).toBe(dlgBoxBefore);
+
+      // Save triggers toast while closing modal, STILL preserving stage DOM nodes
+      const saveTab = Array.from(doc.querySelectorAll('.vn-modal-card button')).find(
+        (b) => b.textContent === 'Kaydet',
+      ) as HTMLButtonElement;
+      saveTab.click();
+      const slot1Btn = Array.from(doc.querySelectorAll('[data-save-slot="1"] button')).find(
+        (b) => b.textContent === 'Kaydet',
+      ) as HTMLButtonElement;
+      slot1Btn.click();
+      expect(doc.querySelector('.vn-modal-card')).toBeNull();
+      expect(doc.querySelector('.vn-toast')).not.toBeNull();
+      expect(doc.querySelector('img.bg-layer')).toBe(bgImgBefore);
+      expect(doc.querySelector('img.char-sprite')).toBe(charImgBefore);
+
+      // Resize events coalesce through requestAnimationFrame
+      const rafBeforeResize = rafCalls;
+      dom.window.dispatchEvent(new dom.window.Event('resize'));
+      dom.window.dispatchEvent(new dom.window.Event('resize'));
+      dom.window.dispatchEvent(new dom.window.Event('resize'));
+      expect(rafCalls - rafBeforeResize).toBe(1);
+
+      // Background visibility pauses playing BGM and resumes when visible again
+      const playsBeforeHide = bgmPlayCalls;
+      const pausesBeforeHide = bgmPauseCalls;
+      visState = 'hidden';
+      doc.dispatchEvent(new dom.window.Event('visibilitychange'));
+      expect(bgmPauseCalls).toBeGreaterThan(pausesBeforeHide);
+
+      visState = 'visible';
+      doc.dispatchEvent(new dom.window.Event('visibilitychange'));
+      expect(bgmPlayCalls).toBeGreaterThan(playsBeforeHide);
+    } finally {
+      dom.window.close();
+    }
+  });
 });
+

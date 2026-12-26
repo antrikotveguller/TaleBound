@@ -221,5 +221,8 @@ describe('PWA Export Engine (buildPwaGamePackage)', () => {
     // SEC-06: sw.js verifies event.source before honoring SKIP_WAITING
     const swText = await result.zip.file(`${result.rootFolderName}/sw.js`)!.async('string');
     expect(swText).toContain('if (!event || !event.source) return;');
+    // Phase 4: precacheLimitedList skips unnecessary clone() and offline fallback is scoped to SHELL_CACHE
+    expect(swText).not.toContain('cache.put(relUrl, res.clone())');
+    expect(swText).toContain('caches.open(SHELL_CACHE).then(function (shellCache)');
   });
 });

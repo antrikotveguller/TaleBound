@@ -1,5 +1,6 @@
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import {getAllAssetMetas, getAsset} from '../db/indexedDb';
+import {loadJsZip} from './loadJsZip';
 import type {AssetMeta, AssetRecord, TaleboundProject} from '../types/project';
 import {verifyBlobMediaSignature} from './backupSecurityConfig';
 import {
@@ -135,7 +136,8 @@ async function prepareAndExportGamePackage(
   const zipPathByHash = new Map<string, string>();
   const availableAssetIds: string[] = [];
   const missingAssetIds: string[] = [];
-  const zip = mode === 'zip-package' ? new JSZip() : null;
+  const JSZipCtor = mode === 'zip-package' ? await loadJsZip() : null;
+  const zip = JSZipCtor ? new JSZipCtor() : null;
   const assetsFolder = zip ? zip.folder('assets') : null;
   const usedZipAssetPaths = new Set<string>();
 
@@ -408,7 +410,8 @@ export async function buildPwaGamePackage(
   const usedZipAssetPaths = new Set<string>();
   let rawMediaBytes = 0;
 
-  const zip = new JSZip();
+  const JSZipCtor = await loadJsZip();
+  const zip = new JSZipCtor();
   const rootFolder = zip.folder(rootFolderName)!;
   let imagesFolder: JSZip | null = null;
   let audioFolder: JSZip | null = null;

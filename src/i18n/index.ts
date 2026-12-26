@@ -19,11 +19,22 @@ import {fr} from './fr';
 import {ja} from './ja';
 import {CORE_UI_LANGUAGES} from './languageDetection';
 import {ru} from './ru';
+import {
+  CORE_LANGUAGE_NAMES,
+  CORE_LOCALE_CODES,
+  ensureLocaleLoaded,
+  getNestedValue,
+  getUiFallbackChain,
+  isLocaleLoaded,
+  normalizeUiCode,
+  registerLocaleDictionaries,
+  resolveTranslationWithTrace,
+  translate,
+  type TranslationResolutionSource,
+  type TranslationTraceResult,
+  type TranslationTree,
+} from './runtime';
 import {tr} from './tr';
-
-export interface TranslationTree {
-  readonly [key: string]: string | TranslationTree;
-}
 
 const CORE_DICTIONARIES: Record<CoreUiLanguageCode, TranslationTree> = {
   tr,
@@ -35,179 +46,24 @@ const CORE_DICTIONARIES: Record<CoreUiLanguageCode, TranslationTree> = {
   ja,
 };
 
-const CORE_LOCALE_CODES = new Set<string>(['tr', 'az', 'en', 'ru', 'es', 'fr', 'ja']);
+// Importing the full index (used by coverage audits and unit tests) registers all 7 dictionaries synchronously.
+registerLocaleDictionaries(CORE_DICTIONARIES);
 
-function normalizeUiCode(lang: unknown): string {
-  if (typeof lang !== 'string') return 'tr';
-  const clean = lang.trim().toLowerCase().replace(/_/g, '-');
-  if (!clean) return 'tr';
-  if (clean === 'az-az' || clean.startsWith('az-latn')) return 'az';
-  if (clean === 'tr-tr') return 'tr';
-  if (clean.startsWith('en-')) return 'en';
-  if (clean.startsWith('es-')) return 'es';
-  if (clean.startsWith('fr-')) return 'fr';
-  if (clean.startsWith('ja-')) return 'ja';
-  if (clean.startsWith('ru-')) return 'ru';
-  return clean;
-}
+export {
+  CORE_LANGUAGE_NAMES,
+  ensureLocaleLoaded,
+  getUiFallbackChain,
+  isLocaleLoaded,
+  resolveTranslationWithTrace,
+  translate,
+};
+export type {TranslationResolutionSource, TranslationTraceResult, TranslationTree};
 
 function getDictionaryForLang(lang: string): TranslationTree | undefined {
   if (lang in CORE_DICTIONARIES) {
     return CORE_DICTIONARIES[lang as CoreUiLanguageCode];
   }
   return undefined;
-}
-
-function getNestedValue(dict: TranslationTree | undefined, path: string): string | undefined {
-  if (!dict) return undefined;
-  const parts = path.split('.');
-  let current: string | TranslationTree | undefined = dict;
-  for (const part of parts) {
-    if (!current || typeof current !== 'object') return undefined;
-    current = current[part];
-  }
-  return typeof current === 'string' ? current : undefined;
-}
-
-/**
- * Returns the ordered fallback chain for a language code.
- * Turkish (`tr`) is the default fallback for all unknown/removed codes.
- */
-export function getUiFallbackChain(lang: UiLanguageCode): readonly string[] {
-  const clean = normalizeUiCode(lang);
-  if (clean === 'tr') return ['tr', 'en'];
-  if (clean === 'az') return ['az', 'tr', 'en'];
-  if (clean === 'en') return ['en', 'tr'];
-  if (CORE_LOCALE_CODES.has(clean)) {
-    return [clean, 'tr', 'en'];
-  }
-  // Controlled Turkish fallback for any legacy/removed or unknown code.
-  return ['tr', 'en'];
-}
-
-const warnedMissingKeys = new Set<string>();
-
-export type TranslationResolutionSource = 'direct' | 'fallback' | 'missing';
-
-export interface TranslationTraceResult {
-  readonly key: string;
-  readonly requestedLang: string;
-  readonly text: string;
-  readonly source: TranslationResolutionSource;
-  readonly resolvedLang: string | null;
-  readonly requestedScript: WritingScriptCode;
-  readonly resolvedScript: WritingScriptCode | null;
-  readonly requestedDirection: TextDirection;
-  readonly resolvedDirection: TextDirection | null;
-  readonly scriptMismatch: boolean;
-  readonly directionMismatch: boolean;
-  readonly fallbackChain: readonly string[];
-}
-
-function interpolateParams(
-  template: string,
-  params?: Record<string, string | number>,
-): string {
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_match, token: string) => {
-    const replacement = params[token];
-    return replacement !== undefined ? String(replacement) : `{${token}}`;
-  });
-}
-
-/**
- * Resolves a translation key for `lang` with full audit metadata identifying
- * whether it was matched directly, resolved via a fallback dictionary, or missing.
- */
-export function resolveTranslationWithTrace(
-  lang: UiLanguageCode,
-  key: string,
-  params?: Record<string, string | number>,
-): TranslationTraceResult {
-  const clean = normalizeUiCode(lang);
-  const chain = getUiFallbackChain(clean);
-  const requestedScript = getLanguageScriptHint(clean);
-  const requestedDirection = getLanguageDirection(clean);
-
-  let template: string | undefined;
-  let source: TranslationResolutionSource = 'missing';
-  let resolvedLang: string | null = null;
-
-  // 1. Direct lookup on the requested active dictionary.
-  const directDict = getDictionaryForLang(clean);
-  const directVal = getNestedValue(directDict, key);
-  if (directVal !== undefined && directVal.trim().length > 0) {
-    template = directVal;
-    source = 'direct';
-    resolvedLang = clean;
-  } else {
-    // 2. Ordered fallback chain walk (excluding target lang itself).
-    for (let i = 0; i < chain.length; i += 1) {
-      const candidateLang = chain[i];
-      if (candidateLang === clean) continue;
-      const candidateDict = getDictionaryForLang(candidateLang);
-      const val = getNestedValue(candidateDict, key);
-      if (val !== undefined && val.trim().length > 0) {
-        template = val;
-        source = 'fallback';
-        resolvedLang = candidateLang;
-        break;
-      }
-    }
-
-    // 3. Controlled ultimate default: Turkish (`tr`) -> English (`en`).
-    if (template === undefined) {
-      const trVal = clean !== 'tr' ? getNestedValue(CORE_DICTIONARIES.tr, key) : undefined;
-      if (trVal !== undefined && trVal.trim().length > 0) {
-        template = trVal;
-        source = 'fallback';
-        resolvedLang = 'tr';
-      } else {
-        const enVal = clean !== 'en' ? getNestedValue(CORE_DICTIONARIES.en, key) : undefined;
-        if (enVal !== undefined && enVal.trim().length > 0) {
-          template = enVal;
-          source = 'fallback';
-          resolvedLang = 'en';
-        }
-      }
-    }
-  }
-
-  const resolvedScript = resolvedLang ? getLanguageScriptHint(resolvedLang) : null;
-  const resolvedDirection = resolvedLang ? getLanguageDirection(resolvedLang) : null;
-
-  if (
-    source !== 'direct' &&
-    CORE_LOCALE_CODES.has(clean) &&
-    import.meta.env?.DEV &&
-    !warnedMissingKeys.has(`${clean}:${key}`)
-  ) {
-    warnedMissingKeys.add(`${clean}:${key}`);
-    console.warn(`[TaleBound i18n] Missing translation key "${key}" for core locale "${clean}".`);
-  }
-
-  return {
-    key,
-    requestedLang: clean,
-    text: interpolateParams(template ?? key, params),
-    source,
-    resolvedLang,
-    requestedScript,
-    resolvedScript,
-    requestedDirection,
-    resolvedDirection,
-    scriptMismatch: resolvedScript !== null && resolvedScript !== requestedScript,
-    directionMismatch: resolvedDirection !== null && resolvedDirection !== requestedDirection,
-    fallbackChain: chain,
-  };
-}
-
-export function translate(
-  lang: UiLanguageCode,
-  key: string,
-  params?: Record<string, string | number>,
-): string {
-  return resolveTranslationWithTrace(lang, key, params).text;
 }
 
 function collectLeafKeys(node: TranslationTree, prefix = '', out: string[] = []): string[] {
@@ -449,7 +305,6 @@ export function getUiLanguageVerificationInfo(lang: UiLanguageCode): UiLanguageV
     });
   }
 
-  // Legacy/removed/unknown language code falls back cleanly to Turkish.
   return evaluateDictionaryCoverage({
     code: clean,
     sourceDict: CORE_DICTIONARIES.tr,
@@ -487,19 +342,6 @@ export interface UiLanguageMetadata {
   readonly hasDirectDictionary: boolean;
   readonly verification: UiLanguageVerificationInfo;
 }
-
-export const CORE_LANGUAGE_NAMES: Record<
-  CoreUiLanguageCode,
-  {readonly nameTr: string; readonly nameEn: string}
-> = {
-  tr: {nameTr: 'Türkçe', nameEn: 'Turkish'},
-  az: {nameTr: 'Azerice', nameEn: 'Azerbaijani'},
-  en: {nameTr: 'İngilizce', nameEn: 'English'},
-  es: {nameTr: 'İspanyolca', nameEn: 'Spanish'},
-  fr: {nameTr: 'Fransızca', nameEn: 'French'},
-  ja: {nameTr: 'Japonca', nameEn: 'Japanese'},
-  ru: {nameTr: 'Rusça', nameEn: 'Russian'},
-};
 
 export function getUiLanguageMetadata(lang: UiLanguageCode): UiLanguageMetadata {
   const clean = normalizeUiCode(lang);

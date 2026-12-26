@@ -4,15 +4,14 @@ import {
   ArrowRight,
   FastForward,
   History,
-  Menu,
   Play,
   RotateCw,
   X,
 } from 'lucide-react';
 import {useFullscreen} from '../hooks/useFullscreen';
 import {useProcessedVisual} from '../hooks/useProcessedVisual';
-import {useTypewriter} from '../hooks/useTypewriter';
 import {useI18n} from '../i18n/I18nContext';
+import {TypewriterTextHandle} from './TypewriterText';
 import {
   AssetMeta,
   PlayerAudioSettings,
@@ -37,7 +36,12 @@ import {
   isInteractiveKeyboardTarget,
 } from '../utils/playerInput';
 import {getResolutionSpec, getStageTypographyMetrics} from '../utils/resolution';
-import {resolveSceneTypewriter, unlockTypewriterAudio} from '../utils/typewriterAudio';
+import {getSceneMotionTiming} from '../utils/sceneMotion';
+import {
+  resolveSceneTypewriter,
+  suspendTypewriterAudio,
+  unlockTypewriterAudio,
+} from '../utils/typewriterAudio';
 import {
   resolveChoiceLabel,
   resolveNextSceneAudio,
@@ -179,7 +183,9 @@ export function GamePlayerModal({
     project.mainMenu.musicAssetId,
   );
   const [sceneRunId, setSceneRunId] = useState(0);
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const [isDialogueReady, setIsDialogueReady] = useState(true);
+  const [isTyping, setIsTyping] = useState(false);
+  const [startCompletedRunId, setStartCompletedRunId] = useState<number | null>(null);
 
   const [activeModal, setActiveModal] = useState<VnActiveModal>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -189,18 +195,22 @@ export function GamePlayerModal({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastCompletedAtRef = useRef<number>(0);
-  const forceCompleteAfterLoadRef = useRef<boolean>(false);
+  const typewriterRef = useRef<TypewriterTextHandle | null>(null);
 
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const {isFullscreen, toggleFullscreen, exitFullscreen} = useFullscreen(playerContainerRef);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const currentTrackAssetIdRef = useRef<string | null>(null);
+  const pausedByVisibilityRef = useRef(false);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [isMuted, setIsMuted] = useState<boolean>(project.audioSettings?.muted ?? false);
   const [volumePct, setVolumePct] = useState<number>(project.audioSettings?.volume ?? 80);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [audioHint, setAudioHint] = useState<string | null>(null);
+  const [isPageVisible, setIsPageVisible] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.visibilityState !== 'hidden',
+  );
 
   const {theme, mainMenu, scenes} = project;
   const gameKey = useMemo(
@@ -260,6 +270,12 @@ export function GamePlayerModal({
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      const audioEl = audioRef.current;
+      if (audioEl) {
+        audioEl.pause();
+        audioEl.removeAttribute('src');
+        audioEl.load();
       }
     };
   }, []);
@@ -330,8 +346,8 @@ export function GamePlayerModal({
     setVolumePct(project.audioSettings?.volume ?? 80);
   }, [project.audioSettings?.muted, project.audioSettings?.volume]);
 
-  const resSpec = getResolutionSpec(project.resolution);
-  const metrics = getStageTypographyMetrics(resSpec);
+  const resSpec = useMemo(() => getResolutionSpec(project.resolution), [project.resolution]);
+  const metrics = useMemo(() => getStageTypographyMetrics(resSpec), [resSpec]);
   const unit = metrics.unit;
 
   const desiredAudioAssetId = useMemo(() => {
@@ -455,7 +471,7 @@ export function GamePlayerModal({
       audio.currentTime = 0;
     }
 
-    if (audioUnlocked && !isMuted && volumePct > 0) {
+    if (audioUnlocked && !isMuted && volumePct > 0 && isPageVisible) {
       audio
         .play()
         .then(() => {
@@ -467,43 +483,66 @@ export function GamePlayerModal({
           setAudioHint(t('player.audioBlockedHint'));
         });
     }
-  }, [desiredAudioAssetId, desiredAudioUrl, audioUnlocked, isMuted, volumePct, isOpen, t]);
-
-  const maxDurationMs =
-    activeScene && activeScene.characters.length > 0
-      ? Math.max(...activeScene.characters.map((c) => c.durationMs))
-      : 0;
-
-  const maxBeforeDialogueMs =
-    activeScene && activeScene.characters.some((c) => c.timingMode === 'before-dialogue')
-      ? Math.max(
-          ...activeScene.characters
-            .filter((c) => c.timingMode === 'before-dialogue')
-            .map((c) => c.durationMs),
-        )
-      : 0;
+  }, [desiredAudioAssetId, desiredAudioUrl, audioUnlocked, isMuted, volumePct, isOpen, isPageVisible, t]);
 
   useEffect(() => {
-    if (!isOpen || screen !== 'playing' || !activeScene) {
-      setElapsedMs(0);
+    if (typeof document === 'undefined') return;
+    if (!isOpen) {
+      pausedByVisibilityRef.current = false;
+      setIsPageVisible(document.visibilityState !== 'hidden');
       return;
     }
 
-    let rafId = 0;
-    const startTime = performance.now();
-    setElapsedMs(0);
-
-    const step = (now: number) => {
-      const nextElapsed = now - startTime;
-      setElapsedMs(nextElapsed);
-      if (nextElapsed < maxDurationMs + 100) {
-        rafId = requestAnimationFrame(step);
+    const handleVisibilityChange = () => {
+      const hidden = document.visibilityState === 'hidden';
+      setIsPageVisible(!hidden);
+      if (hidden) {
+        suspendTypewriterAudio();
+        const audio = audioRef.current;
+        if (audio && !audio.paused) {
+          pausedByVisibilityRef.current = true;
+          audio.pause();
+          setIsAudioPlaying(false);
+        }
+      } else if (pausedByVisibilityRef.current) {
+        pausedByVisibilityRef.current = false;
+        const audio = audioRef.current;
+        if (audio && desiredAudioUrl && audioUnlocked && !isMuted && volumePct > 0) {
+          audio
+            .play()
+            .then(() => {
+              setIsAudioPlaying(true);
+              setAudioHint(null);
+            })
+            .catch(() => {
+              setIsAudioPlaying(false);
+            });
+        }
       }
     };
 
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [isOpen, screen, sceneIndex, sceneRunId, activeScene, maxDurationMs]);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [isOpen, desiredAudioUrl, audioUnlocked, isMuted, volumePct]);
+
+  const {maxBeforeDialogueMs} = useMemo(
+    () => getSceneMotionTiming(activeScene?.characters ?? []),
+    [activeScene?.characters],
+  );
+
+  useEffect(() => {
+    if (!isOpen || screen !== 'playing' || !activeScene || maxBeforeDialogueMs <= 0) {
+      setIsDialogueReady(true);
+      return;
+    }
+
+    setIsDialogueReady(false);
+    const timer = window.setTimeout(() => {
+      setIsDialogueReady(true);
+    }, maxBeforeDialogueMs);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, screen, sceneIndex, sceneRunId, activeScene, maxBeforeDialogueMs]);
 
   const unlockAndPlayAudioIfAvailable = useCallback(
     (targetAssetId: string | null) => {
@@ -536,7 +575,7 @@ export function GamePlayerModal({
     [assetUrls, isMuted, volumePct, t],
   );
 
-  const showDialogueBox = screen !== 'playing' || elapsedMs >= maxBeforeDialogueMs;
+  const showDialogueBox = screen !== 'playing' || isDialogueReady;
   const effectiveTypewriter = resolveSceneTypewriter(theme, activeScene);
   const resolvedSpeedMs = resolveTextSpeedMs(textSpeedPreset, effectiveTypewriter.speedMs);
   const resolvedText = useMemo(
@@ -545,33 +584,32 @@ export function GamePlayerModal({
   );
   const fullSceneDialogue = resolvedText.dialogueText.trim() || '...';
   const resolvedSpeaker = resolvedText.speakerName.trim();
-
-  const {
-    visibleText: typedDialogue,
-    isTyping,
-    completeNow,
-  } = useTypewriter({
-    text: fullSceneDialogue,
-    enabled: isOpen && screen === 'playing' && Boolean(activeScene),
-    active: showDialogueBox,
-    speedMs: resolvedSpeedMs,
-    soundId: effectiveTypewriter.sound,
-    muted: isMuted,
-    volume: volumePct / 100,
-    runKey: `${sceneIndex}-${sceneRunId}-${activePlayerLang}`,
-  });
+  const dialogueEnabled =
+    isOpen && screen === 'playing' && Boolean(activeScene) && startCompletedRunId !== sceneRunId;
+  const typewriterRunKey = `${sceneIndex}-${sceneRunId}-${activePlayerLang}`;
 
   const prevTypingRef = useRef(false);
+  const handleTypingChange = useCallback(
+    (nextTyping: boolean) => {
+      setIsTyping(nextTyping);
+      if (prevTypingRef.current && !nextTyping && screen === 'playing' && showDialogueBox) {
+        lastCompletedAtRef.current = Date.now();
+      }
+      prevTypingRef.current = nextTyping;
+    },
+    [screen, showDialogueBox],
+  );
+
   useEffect(() => {
-    if (forceCompleteAfterLoadRef.current && screen === 'playing' && showDialogueBox && isTyping) {
-      forceCompleteAfterLoadRef.current = false;
-      completeNow();
+    if (!isOpen || screen !== 'playing' || !activeScene) {
+      prevTypingRef.current = false;
+      setIsTyping(false);
     }
-    if (prevTypingRef.current && !isTyping && screen === 'playing' && showDialogueBox) {
-      lastCompletedAtRef.current = Date.now();
-    }
-    prevTypingRef.current = isTyping;
-  }, [isTyping, screen, showDialogueBox, completeNow]);
+  }, [isOpen, screen, activeScene]);
+
+  const completeNow = useCallback(() => {
+    typewriterRef.current?.completeNow();
+  }, []);
 
   const activeChoices = useMemo(
     () =>
@@ -907,13 +945,14 @@ export function GamePlayerModal({
       setImportError(null);
       setPendingImportSave(null);
       lastCompletedAtRef.current = 0;
-      forceCompleteAfterLoadRef.current = slotData.dialogueCompleted !== false;
+      const nextRun = sceneRunId + 1;
+      setStartCompletedRunId(slotData.dialogueCompleted !== false ? nextRun : null);
       setSceneIndex(targetIdx);
-      setSceneRunId((r) => r + 1);
+      setSceneRunId(nextRun);
       setScreen('playing');
       showToast(toastText);
     },
-    [scenes, project, unlockAndPlayAudioIfAvailable, showToast],
+    [scenes, project, sceneRunId, unlockAndPlayAudioIfAvailable, showToast],
   );
 
   const handleLoadFromSlot = useCallback(
@@ -1052,10 +1091,11 @@ export function GamePlayerModal({
     [prefsStorageKey],
   );
 
-  // Auto-Play and Skip-Read timer
+  // Auto-Play and Skip-Read timer (paused while page/tab is hidden)
   useEffect(() => {
     if (
       !isOpen ||
+      !isPageVisible ||
       screen !== 'playing' ||
       activeModal !== null ||
       !showDialogueBox ||
@@ -1081,6 +1121,7 @@ export function GamePlayerModal({
     }
   }, [
     isOpen,
+    isPageVisible,
     screen,
     activeModal,
     showDialogueBox,
@@ -1342,6 +1383,25 @@ export function GamePlayerModal({
     [mainMenu, activePlayerLang, project.gameLanguage],
   );
 
+  const galleryItems = useMemo(
+    () =>
+      assetMetas
+        .filter((m) => m.kind === 'image' && assetUrls[m.assetId])
+        .map((m) => ({id: m.assetId, label: m.fileName, url: assetUrls[m.assetId]})),
+    [assetMetas, assetUrls],
+  );
+
+  const handleChooseSceneOption = useCallback(
+    (choice: SceneChoice, label: string) => handleNextScene(choice, label),
+    [handleNextScene],
+  );
+
+  const handleOpenHistoryModal = useCallback(() => {
+    setIsAutoPlay(false);
+    setIsSkipRead(false);
+    setActiveModal('history');
+  }, []);
+
   if (!isOpen) return null;
 
   const dialogueBackground = hexToRgba(theme.dialogueBgColor, theme.dialogueOpacity);
@@ -1364,9 +1424,6 @@ export function GamePlayerModal({
   const hasCreditsContent = creditRows.length > 0 || creditsExtra.length > 0;
   const canGoBack = sceneHistory.length > 0 || sceneIndex > 0;
   const hasSavedGames = getLatestSaveSlot(saveSlots) !== null;
-  const galleryItems = assetMetas
-    .filter((m) => m.kind === 'image' && assetUrls[m.assetId])
-    .map((m) => ({id: m.assetId, label: m.fileName, url: assetUrls[m.assetId]}));
 
   return (
     <div
@@ -1493,6 +1550,7 @@ export function GamePlayerModal({
             {screen === 'playing' && activeScene && (
               <PlayerSceneView
                 activeScene={activeScene}
+                sceneRunId={sceneRunId}
                 canGoBack={canGoBack}
                 theme={theme}
                 metrics={metrics}
@@ -1502,9 +1560,16 @@ export function GamePlayerModal({
                 assetUrls={assetUrls}
                 processedSceneBgUrl={processedSceneBgUrl}
                 isSceneBgCrisp={isSceneBgCrisp}
-                elapsedMs={elapsedMs}
                 showDialogueBox={showDialogueBox}
-                typedDialogue={typedDialogue}
+                dialogueText={fullSceneDialogue}
+                dialogueEnabled={dialogueEnabled}
+                dialogueSpeedMs={resolvedSpeedMs}
+                dialogueSoundId={effectiveTypewriter.sound}
+                isMuted={isMuted}
+                volumePct={volumePct}
+                typewriterRunKey={typewriterRunKey}
+                typewriterRef={typewriterRef}
+                onTypingChange={handleTypingChange}
                 isTyping={isTyping}
                 resolvedSpeaker={resolvedSpeaker}
                 activeChoices={activeChoices}
@@ -1521,19 +1586,10 @@ export function GamePlayerModal({
                 onSelectLanguage={setActivePlayerLang}
                 onAdvanceOrComplete={handleAdvanceOrComplete}
                 onPrevScene={handlePrevScene}
-                onChooseOption={(choice, label) => handleNextScene(choice, label)}
-                onOpenHistory={() => {
-                  setIsAutoPlay(false);
-                  setIsSkipRead(false);
-                  setActiveModal('history');
-                }}
+                onChooseOption={handleChooseSceneOption}
+                onOpenHistory={handleOpenHistoryModal}
                 onToggleAutoPlay={handleToggleAutoPlay}
                 onToggleSkipRead={handleToggleSkipRead}
-                onOpenSystemMenu={() => {
-                  setIsAutoPlay(false);
-                  setIsSkipRead(false);
-                  setActiveModal('menu');
-                }}
               />
             )}
 
@@ -1677,18 +1733,6 @@ export function GamePlayerModal({
                 }`}
               >
                 <FastForward className="h-4 w-4 shrink-0" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAutoPlay(false);
-                  setIsSkipRead(false);
-                  setActiveModal('menu');
-                }}
-                aria-label={t('player.menuBtn')}
-                className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center gap-1 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2.5 text-xs font-medium text-[var(--ui-text)]"
-              >
-                <Menu className="h-4 w-4 shrink-0" />
               </button>
             </div>
 
